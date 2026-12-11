@@ -14,6 +14,7 @@ export default function Editor({
   commit,
 }: EditorProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const newExample = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(() => ({
     ...initial,
     examples: append
@@ -31,7 +32,8 @@ export default function Editor({
     );
   useEffect(() => {
     dialog.current?.showModal();
-  }, []);
+    if (append) newExample.current?.focus();
+  }, [append]);
   async function submit(remove = false) {
     if (remove && !confirm("표현과 예문을 함께 삭제할까요?")) return;
     setBusy(true);
@@ -46,6 +48,7 @@ export default function Editor({
   return (
     <dialog
       ref={dialog}
+      className="max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:m-0 max-md:max-h-[94dvh] max-md:w-full max-md:max-w-full max-md:rounded-b-none max-md:px-5 max-md:pt-4 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]"
       aria-labelledby="editor-title"
       onCancel={(e) => {
         e.preventDefault();
@@ -104,6 +107,7 @@ export default function Editor({
                 <textarea
                   required
                   maxLength={10000}
+                  ref={i === draft.examples.length - 1 ? newExample : undefined}
                   value={item.english}
                   onChange={(e) => example(i, "english", e.target.value)}
                 />
@@ -141,13 +145,13 @@ export default function Editor({
             ＋ 예문 추가
           </button>
           {error && <p role="alert">{error}</p>}
-          <footer>
+          <footer className="sticky bottom-0 bg-paper py-2 md:static">
             {draft.id && (
               <button type="button" onClick={() => submit(true)}>
                 표현 삭제
               </button>
             )}
-            <button className="border-forest bg-forest text-white">
+            <button className="flex-1 border-forest md:flex-none bg-forest text-white">
               {busy ? "처리 중…" : "저장"}
             </button>
           </footer>

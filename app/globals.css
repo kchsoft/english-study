@@ -22,7 +22,7 @@
     @apply text-stone-600;
   }
   button {
-    @apply cursor-pointer rounded-lg border border-stone-300 bg-white px-3 py-1.5 hover:outline-2 hover:outline-green-800/40 focus-visible:outline-2;
+    @apply max-md:min-h-11 cursor-pointer rounded-lg border border-stone-300 bg-white px-3 py-1.5 hover:outline-2 hover:outline-green-800/40 focus-visible:outline-2;
   }
   article,
   dialog {

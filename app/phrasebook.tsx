@@ -18,7 +18,7 @@ function Sound({ text }: { text: string }) {
   return (
     <button
       aria-label={text + " 발음 듣기"}
-      className="size-10 shrink-0 rounded-full p-0"
+      className="size-11 shrink-0 rounded-full p-0"
       onClick={() => {
         if (!window.speechSynthesis)
           return alert("이 브라우저는 발음 재생을 지원하지 않아요.");
@@ -48,6 +48,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     [queue, setQueue] = useState<Example[]>([]),
     [round, setRound] = useState(0),
     [shown, reveal] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   useEffect(() => {
     if (!login) return;
     const controller = new AbortController();
@@ -100,11 +101,14 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     });
     edit(null);
     select(remove ? null : result.id);
+    setDetailOpen(!remove);
+    setLoading(true);
     setKind("");
     setQuery("");
     refresh((v) => v + 1);
   }
   function switchTab(next: boolean) {
+    setDetailOpen(false);
     if (next !== practice) {
       setLoading(true);
       setPractice(next);
@@ -118,14 +122,17 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
           Phrasebook
         </strong>
         {login && (
-          <>
+          <nav
+            aria-label="주 메뉴"
+            className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-2 border-t border-stone-200 bg-paper px-3 pt-1 pb-[max(.25rem,env(safe-area-inset-bottom))] text-forest md:static md:flex md:border-0 md:bg-transparent md:p-0 md:text-white max-md:[&_button]:rounded-none max-md:[&_button]:py-2 max-md:[&_button[aria-pressed=true]]:border-t-2 max-md:[&_button[aria-pressed=true]]:border-forest max-md:[&_button[aria-pressed=true]]:font-bold"
+          >
             <button aria-pressed={!practice} onClick={() => switchTab(false)}>
               표현장
             </button>
             <button aria-pressed={practice} onClick={() => switchTab(true)}>
               회화 연습
             </button>
-          </>
+          </nav>
         )}
       </header>
       {!login ? (
@@ -165,9 +172,23 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
           </form>
         </main>
       ) : (
-        <main className="mx-auto max-w-[1180px] px-4 py-6 md:px-7 md:py-10">
+        <main className="mx-auto max-w-[1180px] px-4 pt-5 pb-24 md:px-7 md:py-10">
           <div className="flex items-center justify-between gap-3">
-            <h1>{practice ? "상황으로 말해 보기" : "나의 표현장"}</h1>
+            {detailOpen && !practice && (
+              <button
+                className="flex items-center gap-2 border-0 bg-transparent pl-0 text-forest md:hidden"
+                onClick={() => setDetailOpen(false)}
+              >
+                ‹ 표현 목록
+              </button>
+            )}
+            <h1
+              className={
+                detailOpen && !practice ? "hidden md:block" : undefined
+              }
+            >
+              {practice ? "상황으로 말해 보기" : "나의 표현장"}
+            </h1>
             {!practice && (
               <button
                 className="border-forest bg-forest text-white"
@@ -185,7 +206,9 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
           )}
           {!practice ? (
             <section className="mt-6 grid gap-4 md:grid-cols-[minmax(270px,.85fr)_minmax(0,1.5fr)] md:gap-7">
-              <aside className="h-fit rounded-2xl border border-stone-200 bg-paper p-4 md:p-5">
+              <aside
+                className={`h-fit rounded-2xl border border-stone-200 bg-paper p-4 md:block md:p-5 ${detailOpen ? "hidden" : ""}`}
+              >
                 <input
                   type="search"
                   aria-label="표현 검색"
@@ -193,7 +216,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
-                <div className="my-4 flex gap-1 [&_button]:border-0 [&_button]:text-sm">
+                <div className="my-4 grid grid-cols-4 gap-1 md:flex [&_button]:border-0 [&_button]:text-sm">
                   {["", "단어", "숙어", "문장"].map((v) => (
                     <button
                       key={v}
@@ -207,31 +230,55 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                     </button>
                   ))}
                 </div>
-                <div className="max-h-44 overflow-auto md:max-h-none">
+                {!items.length && (
+                  <p
+                    className="py-4 text-sm text-stone-600 md:hidden"
+                    role="status"
+                  >
+                    {loading
+                      ? "불러오는 중…"
+                      : error
+                        ? "표현을 불러올 수 없어요."
+                        : query || kind
+                          ? "검색 결과가 없어요."
+                          : "기억하고 싶은 첫 표현을 추가해 보세요."}
+                  </p>
+                )}
+                <div>
                   {items.map((d) => (
                     <button
                       key={d.id}
                       className={
-                        "block w-full border-0 border-t border-stone-200 p-3 text-left [&_b]:block [&_b]:font-serif [&_b]:text-xl " +
+                        "flex w-full items-center justify-between gap-3 border-0 border-t border-stone-200 px-2 py-3 text-left md:block [&_b]:block [&_b]:font-serif [&_b]:text-xl " +
                         (d.id === current?.id
-                          ? "rounded-lg bg-sage"
+                          ? "rounded-none bg-transparent md:rounded-lg md:bg-sage"
                           : "rounded-none bg-transparent")
                       }
                       onClick={() => {
                         select(d.id);
-                        if (innerWidth < 721)
-                          document
-                            .getElementById("detail")
-                            ?.scrollIntoView({ behavior: "smooth" });
+                        setDetailOpen(true);
+                        if (window.matchMedia("(max-width: 47.99rem)").matches)
+                          window.scrollTo(0, 0);
                       }}
                     >
-                      <b>{d.term}</b>
-                      <small>{d.meaning}</small>
+                      <span className="min-w-0">
+                        <b lang="en">{d.term}</b>
+                        <small>{d.meaning}</small>
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="text-xl text-stone-500 md:hidden"
+                      >
+                        ›
+                      </span>
                     </button>
                   ))}
                 </div>
               </aside>
-              <article id="detail">
+              <article
+                id="detail"
+                className={detailOpen ? "" : "hidden md:block"}
+              >
                 {current ? (
                   <>
                     <div className="bg-sage p-5 md:p-8 [&_h2]:my-3 [&_h2]:font-serif [&_h2]:text-4xl md:[&_h2]:text-5xl">
@@ -255,7 +302,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                             edit({ initial: current, append: true })
                           }
                         >
-                          ＋ 예문
+                          ＋ 예문 추가
                         </button>
                       </div>
                       {current.examples.map((e, i) => (
@@ -288,7 +335,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
               </article>
             </section>
           ) : (
-            <article className="mx-auto my-7 max-w-2xl px-6 py-10 text-center [&_h2]:my-6">
+            <article className="mx-auto my-7 max-w-2xl max-md:[&_footer_button]:flex-1 px-6 py-10 text-center [&_h2]:my-6">
               {loading ? (
                 "예문을 불러오는 중…"
               ) : error ? (
