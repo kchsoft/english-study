@@ -1,0 +1,355 @@
+"use client";
+import { useEffect, useState } from "react";
+import Editor from "./editor";
+import type { Draft, Example, Expression } from "../types/expression";
+const base = "/api/expressions";
+const blank: Draft = { kind: "숙어", term: "", meaning: "", examples: [] };
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, { cache: "no-store", ...options });
+  if (response.status === 401 && path !== "/api/session") {
+    location.reload();
+    throw Error("다시 로그인해 주세요.");
+  }
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || "요청을 처리할 수 없어요.");
+  return result;
+}
+function Sound({ text }: { text: string }) {
+  return (
+    <button
+      aria-label={text + " 발음 듣기"}
+      className="size-10 shrink-0 rounded-full p-0"
+      onClick={() => {
+        if (!window.speechSynthesis)
+          return alert("이 브라우저는 발음 재생을 지원하지 않아요.");
+        speechSynthesis.cancel();
+        const voice = new SpeechSynthesisUtterance(text);
+        voice.lang = "en-US";
+        speechSynthesis.speak(voice);
+      }}
+    >
+      🔊
+    </button>
+  );
+}
+export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
+  const [login, setLogin] = useState(signedIn),
+    [error, setError] = useState(""),
+    [items, setItems] = useState<Expression[]>([]),
+    [id, select] = useState<string | null>(null);
+  const [query, setQuery] = useState(""),
+    [kind, setKind] = useState(""),
+    [revision, refresh] = useState(0),
+    [loading, setLoading] = useState(true);
+  const [editor, edit] = useState<{ initial: Draft; append?: boolean } | null>(
+      null,
+    ),
+    [practice, setPractice] = useState(false),
+    [queue, setQueue] = useState<Example[]>([]),
+    [round, setRound] = useState(0),
+    [shown, reveal] = useState(false);
+  useEffect(() => {
+    if (!login) return;
+    const controller = new AbortController();
+    setError("");
+    setLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const rows = await request<Expression[]>(
+          base +
+            "?" +
+            new URLSearchParams({
+              q: practice ? "" : query,
+              kind: practice ? "" : kind,
+            }),
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        setItems(rows);
+        if (practice) {
+          setQueue(
+            rows.flatMap((d) =>
+              d.examples.map((e) => ({
+                ...e,
+                situation: e.situation || d.meaning,
+              })),
+            ),
+          );
+          setRound(0);
+          reveal(false);
+        }
+      } catch (e) {
+        if (!controller.signal.aborted)
+          setError(e instanceof Error ? e.message : "요청에 실패했어요.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [login, query, kind, revision, practice]);
+  const current = items.find((d) => d.id === id) || items[0];
+  async function commit(draft: Draft, remove: boolean) {
+    const path = draft.id ? base + "/" + draft.id : base;
+    const result = await request<{ id: string }>(path, {
+      method: remove ? "DELETE" : draft.id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: remove ? undefined : JSON.stringify(draft),
+    });
+    edit(null);
+    select(remove ? null : result.id);
+    setKind("");
+    setQuery("");
+    refresh((v) => v + 1);
+  }
+  function switchTab(next: boolean) {
+    if (next !== practice) {
+      setLoading(true);
+      setPractice(next);
+    }
+  }
+  const card = queue[round];
+  return (
+    <>
+      <header className="flex items-center gap-2 bg-forest px-4 py-3 text-white md:gap-5 md:px-[5vw] [&_button]:border-0 [&_button]:bg-transparent [&_button[aria-pressed=true]]:bg-white/15">
+        <strong className="mr-auto font-serif text-3xl italic">
+          Phrasebook
+        </strong>
+        {login && (
+          <>
+            <button aria-pressed={!practice} onClick={() => switchTab(false)}>
+              표현장
+            </button>
+            <button aria-pressed={practice} onClick={() => switchTab(true)}>
+              회화 연습
+            </button>
+          </>
+        )}
+      </header>
+      {!login ? (
+        <main className="mx-auto max-w-[1180px] px-4 py-6 md:px-7 md:py-10">
+          <form
+            className="h-fit rounded-2xl border border-stone-200 bg-paper p-4 md:p-5 mx-auto my-[8vh] max-w-sm"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const key = new FormData(e.currentTarget).get("key");
+              try {
+                await request("/api/session", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ key }),
+                });
+                setError("");
+                setLogin(true);
+              } catch (e) {
+                setError(e instanceof Error ? e.message : "요청에 실패했어요.");
+              }
+            }}
+          >
+            <h1>나의 표현장</h1>
+            <label>
+              개인 접속 키
+              <input
+                name="key"
+                type="password"
+                autoComplete="current-password"
+                required
+              />
+            </label>
+            <button className="border-forest bg-forest text-white">
+              표현장 열기
+            </button>
+            {error && <p role="alert">{error}</p>}
+          </form>
+        </main>
+      ) : (
+        <main className="mx-auto max-w-[1180px] px-4 py-6 md:px-7 md:py-10">
+          <div className="flex items-center justify-between gap-3">
+            <h1>{practice ? "상황으로 말해 보기" : "나의 표현장"}</h1>
+            {!practice && (
+              <button
+                className="border-forest bg-forest text-white"
+                onClick={() => edit({ initial: blank })}
+              >
+                ＋ 표현 추가
+              </button>
+            )}
+          </div>
+          {error && (
+            <p role="alert">
+              {error}{" "}
+              <button onClick={() => refresh((v) => v + 1)}>다시 시도</button>
+            </p>
+          )}
+          {!practice ? (
+            <section className="mt-6 grid gap-4 md:grid-cols-[minmax(270px,.85fr)_minmax(0,1.5fr)] md:gap-7">
+              <aside className="h-fit rounded-2xl border border-stone-200 bg-paper p-4 md:p-5">
+                <input
+                  type="search"
+                  aria-label="표현 검색"
+                  placeholder="영어, 뜻, 예문으로 검색"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <div className="my-4 flex gap-1 [&_button]:border-0 [&_button]:text-sm">
+                  {["", "단어", "숙어", "문장"].map((v) => (
+                    <button
+                      key={v}
+                      aria-pressed={v === kind}
+                      className={
+                        v === kind ? "bg-forest text-white" : "bg-stone-100"
+                      }
+                      onClick={() => setKind(v)}
+                    >
+                      {v || "전체"}
+                    </button>
+                  ))}
+                </div>
+                <div className="max-h-44 overflow-auto md:max-h-none">
+                  {items.map((d) => (
+                    <button
+                      key={d.id}
+                      className={
+                        "block w-full border-0 border-t border-stone-200 p-3 text-left [&_b]:block [&_b]:font-serif [&_b]:text-xl " +
+                        (d.id === current?.id
+                          ? "rounded-lg bg-sage"
+                          : "rounded-none bg-transparent")
+                      }
+                      onClick={() => {
+                        select(d.id);
+                        if (innerWidth < 721)
+                          document
+                            .getElementById("detail")
+                            ?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                    >
+                      <b>{d.term}</b>
+                      <small>{d.meaning}</small>
+                    </button>
+                  ))}
+                </div>
+              </aside>
+              <article id="detail">
+                {current ? (
+                  <>
+                    <div className="bg-sage p-5 md:p-8 [&_h2]:my-3 [&_h2]:font-serif [&_h2]:text-4xl md:[&_h2]:text-5xl">
+                      <div className="flex items-center justify-between gap-3">
+                        <b className="text-sm text-forest">{current.kind}</b>
+                        <button onClick={() => edit({ initial: current })}>
+                          편집
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <h2>{current.term}</h2>
+                        <Sound text={current.term} />
+                      </div>
+                      <p>{current.meaning}</p>
+                    </div>
+                    <div className="p-5 md:p-7">
+                      <div className="flex items-center justify-between gap-3">
+                        <h3>내 예문 · {current.examples.length}</h3>
+                        <button
+                          onClick={() =>
+                            edit({ initial: current, append: true })
+                          }
+                        >
+                          ＋ 예문
+                        </button>
+                      </div>
+                      {current.examples.map((e, i) => (
+                        <div
+                          key={i}
+                          className="flex items-center justify-between gap-3 border-t border-stone-200 py-4 [&_small]:mt-1 [&_small]:block"
+                        >
+                          <div>
+                            <p className="font-serif text-[22px] leading-snug">
+                              {e.english}
+                            </p>
+                            <small>{e.situation}</small>
+                          </div>
+                          <Sound text={e.english} />
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="p-5">
+                    {loading
+                      ? "불러오는 중…"
+                      : error
+                        ? "표현을 불러올 수 없어요."
+                        : query || kind
+                          ? "검색 결과가 없어요."
+                          : "기억하고 싶은 첫 표현을 추가해 보세요."}
+                  </p>
+                )}
+              </article>
+            </section>
+          ) : (
+            <article className="mx-auto my-7 max-w-2xl px-6 py-10 text-center [&_h2]:my-6">
+              {loading ? (
+                "예문을 불러오는 중…"
+              ) : error ? (
+                "연습을 불러올 수 없어요."
+              ) : card ? (
+                <>
+                  <small>
+                    회화 연습 · {round + 1} / {queue.length}
+                  </small>
+                  <h2>{card.situation}</h2>
+                  {shown ? (
+                    <>
+                      <p className="my-4 font-serif text-3xl">{card.english}</p>
+                      <Sound text={card.english} />
+                      <footer>
+                        <button
+                          onClick={() => {
+                            setQueue([...queue, card]);
+                            setRound(round + 1);
+                            reveal(false);
+                          }}
+                        >
+                          다시 연습
+                        </button>
+                        <button
+                          className="border-forest bg-forest text-white"
+                          onClick={() => {
+                            setRound(round + 1);
+                            reveal(false);
+                          }}
+                        >
+                          기억했어요
+                        </button>
+                      </footer>
+                    </>
+                  ) : (
+                    <button
+                      className="border-forest bg-forest text-white"
+                      onClick={() => reveal(true)}
+                    >
+                      영어 예문 확인
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <h2>
+                    {queue.length
+                      ? "오늘 연습을 마쳤어요."
+                      : "연습할 예문을 추가해 주세요."}
+                  </h2>
+                  <button onClick={() => switchTab(false)}>표현장으로</button>
+                </>
+              )}
+            </article>
+          )}
+          {editor && (
+            <Editor {...editor} close={() => edit(null)} commit={commit} />
+          )}
+        </main>
+      )}
+    </>
+  );
+}

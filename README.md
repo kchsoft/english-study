@@ -1,1 +1,29 @@
-# english-study
+# 개인 영어 표현장
+
+Next.js App Router, React, strict TypeScript, Tailwind CSS 4와 PostgreSQL로 만든 1인용 표현장입니다. 영어 표현과 뜻, 여러 예문을 저장하고 영어·한국어로 검색합니다. 회화 연습에서는 예문의 상황을 보고 말한 뒤 원문을 확인합니다. 예문에 상황이 없으면 표현의 뜻을 보여 줍니다. 발음 재생에는 브라우저의 영어 음성을 사용합니다.
+
+## 로컬 실행
+
+Node.js 22.9 이상과 PostgreSQL을 준비합니다.
+
+1. `npm ci`로 의존성을 설치합니다.
+2. `.env.example`을 `.env.local`로 복사합니다. `DATABASE_URL`에는 대상 PostgreSQL 연결 문자열을 설정합니다. Supabase를 사용하면 프로젝트의 Connect 메뉴에서 제공하는 PostgreSQL 연결 문자열과 연결 보안 설정을 사용합니다.
+3. `openssl rand -hex 32`로 개인 접속 키를 생성해 `OWNER_KEY`에 저장합니다. 이 값은 앱 로그인에도 사용합니다.
+4. `npm run migrate`로 테이블을 생성하고 `npm run dev`로 앱을 시작합니다.
+5. 브라우저에서 http://localhost:3000 을 열고 접속 키를 입력합니다.
+
+## Vercel 배포
+
+저장소를 Next.js 프로젝트로 가져오고 사용할 환경에 서버 전용 변수 `DATABASE_URL`과 `OWNER_KEY`를 등록합니다. 앱 연결에는 Supabase의 풀러 연결 문자열을 사용할 수 있습니다. 배포 전에 대상 DB를 지정하여 `npm run migrate`를 한 번 실행합니다. 마이그레이션은 적용 이력을 기록하며 재실행할 수 있습니다. 빌드 명령은 `npm run build`입니다. 공유 데이터에 대한 쓰기를 막으려면 미리보기 배포에는 별도 DB를 연결합니다.
+
+## 계층
+
+- `app/`의 화면 컴포넌트가 HTTP API를 호출합니다.
+- `app/api/`와 `server/http.ts`가 요청 인증, 파라미터 처리, 응답 변환을 담당합니다.
+- `server/application/phrasebook.ts`가 유스케이스와 입력 검증을 담당합니다. 저장소를 인자로 주입받습니다.
+- `server/postgres/repository.ts`가 pg 연결 풀과 매개변수 SQL을 관리합니다. 표현과 예문 변경을 하나의 트랜잭션으로 저장합니다.
+- `db/`에 스키마 변경 SQL을 보관합니다.
+
+`ui-preview.html`은 브라우저에 데이터를 저장하는 초기 디자인 시안입니다. 실제 앱은 PostgreSQL에 저장합니다.
+
+타입 검사는 `npm run typecheck`, 배포 빌드는 `npm run build`로 실행합니다.
