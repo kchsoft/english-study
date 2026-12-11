@@ -1,0 +1,58 @@
+import { authorized } from "../../../server/auth";
+import {
+  AssistFailed,
+  AssistUnavailable,
+  generateExamples,
+  generateSituations,
+} from "../../../server/llm";
+export const maxDuration = 60;
+const text = (value: unknown) =>
+  typeof value === "string" ? value.trim().slice(0, 1000) : "";
+export async function POST(request: Request) {
+  if (!(await authorized()))
+    return Response.json({ error: "다시 로그인해 주세요." }, { status: 401 });
+  try {
+    const body = await request.json();
+    const entry = {
+      kind: text(body.kind),
+      term: text(body.term),
+      meaning: text(body.meaning),
+    };
+    const sentences: string[] = Array.isArray(body.sentences)
+      ? body.sentences.map(text).filter(Boolean).slice(0, 20)
+      : [];
+    if (!entry.term || !entry.meaning)
+      return Response.json(
+        { error: "영어 표현과 뜻을 먼저 입력해 주세요." },
+        { status: 400 },
+      );
+    if (body.task === "examples")
+      return Response.json({
+        examples: await generateExamples(entry, sentences),
+      });
+    if (body.task === "situations" && sentences.length)
+      return Response.json({
+        situations: await generateSituations(entry, sentences),
+      });
+    return Response.json({ error: "잘못된 요청입니다." }, { status: 400 });
+  } catch (error) {
+    if (error instanceof AssistUnavailable)
+      return Response.json(
+        { error: "NVIDIA_API_KEY를 설정해 주세요." },
+        { status: 503 },
+      );
+    console.error(
+      "Assist request failed",
+      error instanceof Error ? error.name + ": " + error.message : "unknown",
+    );
+    return Response.json(
+      {
+        error:
+          error instanceof AssistFailed || error instanceof SyntaxError
+            ? "AI 응답을 읽지 못했어요. 다시 시도해 주세요."
+            : "AI를 호출하지 못했어요. 잠시 후 다시 시도해 주세요.",
+      },
+      { status: 502 },
+    );
+  }
+}

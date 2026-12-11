@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { request } from "./request";
 import { isKind, kinds, type Draft, type Example } from "../types/expression";
 interface EditorProps {
   initial: Draft;
@@ -15,13 +16,16 @@ export default function Editor({
 }: EditorProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const newExample = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState(() => ({
+  const [start] = useState(() => ({
     ...initial,
     examples: append
       ? [...initial.examples, { english: "", situation: "" }]
       : initial.examples,
   }));
+  const [draft, setDraft] = useState(start);
   const [busy, setBusy] = useState(false),
+    [assisting, setAssisting] = useState(""),
+    [assisted, setAssisted] = useState(false),
     [error, setError] = useState("");
   const change = <K extends keyof Draft>(name: K, value: Draft[K]) =>
     setDraft({ ...draft, [name]: value });
@@ -34,6 +38,58 @@ export default function Editor({
     dialog.current?.showModal();
     if (append) newExample.current?.focus();
   }, [append]);
+  const written = draft.examples.filter((e) => e.english.trim());
+  const unexplained = written.filter((e) => !e.situation.trim());
+  async function assist(task: "examples" | "situations") {
+    setAssisting(task);
+    setError("");
+    const sentences = (task === "examples" ? written : unexplained).map(
+      (e) => e.english,
+    );
+    try {
+      const result = await request<{
+        examples?: Example[];
+        situations?: string[];
+      }>("/api/assist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...draft, task, sentences }),
+      });
+      setAssisted(true);
+      setDraft((current) => {
+        if (result.examples)
+          return {
+            ...current,
+            examples: [
+              ...current.examples.filter((e) => e.english.trim()),
+              ...result.examples,
+            ],
+          };
+        const queue = [...(result.situations ?? [])];
+        return {
+          ...current,
+          examples: current.examples.map((e) =>
+            e.english.trim() && !e.situation.trim()
+              ? { ...e, situation: queue.shift() || "" }
+              : e,
+          ),
+        };
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "AI 호출에 실패했어요.");
+    } finally {
+      setAssisting("");
+    }
+  }
+  function dismiss() {
+    if (busy || assisting) return;
+    if (
+      JSON.stringify(draft) !== JSON.stringify(start) &&
+      !confirm("저장하지 않은 내용이 있어요. 닫을까요?")
+    )
+      return;
+    close();
+  }
   async function submit(remove = false) {
     if (remove && !confirm("표현과 예문을 함께 삭제할까요?")) return;
     setBusy(true);
@@ -52,7 +108,7 @@ export default function Editor({
       aria-labelledby="editor-title"
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        dismiss();
       }}
     >
       <form
@@ -61,10 +117,13 @@ export default function Editor({
           submit();
         }}
       >
-        <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
+        <fieldset
+          disabled={busy || Boolean(assisting)}
+          className="m-0 min-w-0 border-0 p-0"
+        >
           <div className="flex items-center justify-between gap-3">
             <h2 id="editor-title">{draft.id ? "표현 편집" : "표현 추가"}</h2>
-            <button type="button" aria-label="닫기" onClick={close}>
+            <button type="button" aria-label="닫기" onClick={dismiss}>
               ×
             </button>
           </div>
@@ -133,17 +192,40 @@ export default function Editor({
               </button>
             </fieldset>
           ))}
-          <button
-            type="button"
-            onClick={() =>
-              change("examples", [
-                ...draft.examples,
-                { english: "", situation: "" },
-              ])
-            }
-          >
-            ＋ 예문 추가
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                change("examples", [
+                  ...draft.examples,
+                  { english: "", situation: "" },
+                ])
+              }
+            >
+              ＋ 예문 추가
+            </button>
+            <button
+              type="button"
+              disabled={!draft.term.trim() || !draft.meaning.trim()}
+              title="영어 표현과 뜻을 입력하면 쓸 수 있어요"
+              className="disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => assist("examples")}
+            >
+              {assisting === "examples" ? "만드는 중…" : "✨ AI 예문 3개"}
+            </button>
+            {unexplained.length > 0 && (
+              <button type="button" onClick={() => assist("situations")}>
+                {assisting === "situations"
+                  ? "채우는 중…"
+                  : `✨ 빈 상황 채우기 (${unexplained.length})`}
+              </button>
+            )}
+          </div>
+          {assisted && (
+            <small className="mt-2 block">
+              AI가 만든 내용은 저장 전에 확인하고 고쳐 주세요.
+            </small>
+          )}
           {error && <p role="alert">{error}</p>}
           <footer className="sticky bottom-0 bg-paper py-2 md:static">
             {draft.id && (

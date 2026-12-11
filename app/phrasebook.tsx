@@ -1,18 +1,18 @@
 "use client";
 import { useEffect, useState } from "react";
 import Editor from "./editor";
+import { request } from "./request";
 import type { Draft, Example, Expression } from "../types/expression";
 const base = "/api/expressions";
 const blank: Draft = { kind: "숙어", term: "", meaning: "", examples: [] };
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, { cache: "no-store", ...options });
-  if (response.status === 401 && path !== "/api/session") {
-    location.reload();
-    throw Error("다시 로그인해 주세요.");
+const sessionSize = 10;
+function deal(pool: Example[]) {
+  const deck = [...pool];
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
   }
-  const result = await response.json();
-  if (!response.ok) throw Error(result.error || "요청을 처리할 수 없어요.");
-  return result;
+  return deck.slice(0, sessionSize);
 }
 function Sound({ text }: { text: string }) {
   return (
@@ -45,6 +45,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
       null,
     ),
     [practice, setPractice] = useState(false),
+    [pool, setPool] = useState<Example[]>([]),
     [queue, setQueue] = useState<Example[]>([]),
     [round, setRound] = useState(0),
     [shown, reveal] = useState(false);
@@ -68,16 +69,14 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
         if (controller.signal.aborted) return;
         setItems(rows);
         if (practice) {
-          setQueue(
-            rows.flatMap((d) =>
-              d.examples.map((e) => ({
-                ...e,
-                situation: e.situation || d.meaning,
-              })),
-            ),
+          const examples = rows.flatMap((d) =>
+            d.examples.map((e) => ({
+              ...e,
+              situation: e.situation || d.meaning,
+            })),
           );
-          setRound(0);
-          reveal(false);
+          setPool(examples);
+          restart(examples);
         }
       } catch (e) {
         if (!controller.signal.aborted)
@@ -106,6 +105,11 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     setKind("");
     setQuery("");
     refresh((v) => v + 1);
+  }
+  function restart(examples = pool) {
+    setQueue(deal(examples));
+    setRound(0);
+    reveal(false);
   }
   function switchTab(next: boolean) {
     setDetailOpen(false);
@@ -384,10 +388,20 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                 <>
                   <h2>
                     {queue.length
-                      ? "오늘 연습을 마쳤어요."
+                      ? "이번 연습을 마쳤어요."
                       : "연습할 예문을 추가해 주세요."}
                   </h2>
-                  <button onClick={() => switchTab(false)}>표현장으로</button>
+                  <footer className="justify-center">
+                    <button onClick={() => switchTab(false)}>표현장으로</button>
+                    {queue.length > 0 && (
+                      <button
+                        className="border-forest bg-forest text-white"
+                        onClick={() => restart()}
+                      >
+                        한 번 더 연습
+                      </button>
+                    )}
+                  </footer>
                 </>
               )}
             </article>

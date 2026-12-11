@@ -9,12 +9,13 @@ Node.js 22.9 이상과 PostgreSQL을 준비합니다.
 1. `npm ci`로 의존성을 설치합니다.
 2. `.env.example`을 `.env.local`로 복사합니다. `DATABASE_URL`에는 대상 PostgreSQL 연결 문자열을 설정합니다. Supabase를 사용하면 프로젝트의 Connect 메뉴에서 제공하는 PostgreSQL 연결 문자열과 연결 보안 설정을 사용합니다.
 3. 원하는 개인 접속 키를 `OWNER_KEY`에 저장합니다. 이 값은 앱 로그인에도 사용합니다.
-4. `npm run migrate`로 테이블을 생성하고 `npm run dev`로 앱을 시작합니다.
-5. 브라우저에서 http://localhost:3000 을 열고 접속 키를 입력합니다.
+4. (선택) AI 예문 생성을 쓰려면 `NVIDIA_API_KEY`를 설정합니다. 모델은 `NVIDIA_MODEL`로 바꿀 수 있으며 기본값은 `nvidia/nemotron-3-ultra-550b-a55b`입니다. 키는 서버에서만 사용하며 브라우저로 보내지 않습니다.
+5. `npm run migrate`로 테이블을 생성하고 `npm run dev`로 앱을 시작합니다.
+6. 브라우저에서 http://localhost:3000 을 열고 접속 키를 입력합니다.
 
 ## Vercel 배포
 
-저장소를 Next.js 프로젝트로 가져오고 사용할 환경에 서버 전용 변수 `DATABASE_URL`과 `OWNER_KEY`를 등록합니다. 앱 연결에는 Supabase의 풀러 연결 문자열을 사용할 수 있습니다. 배포 전에 대상 DB를 지정하여 `npm run migrate`를 한 번 실행합니다. 마이그레이션은 적용 이력을 기록하며 재실행할 수 있습니다. 빌드 명령은 `npm run build`입니다. 공유 데이터에 대한 쓰기를 막으려면 미리보기 배포에는 별도 DB를 연결합니다.
+저장소를 Next.js 프로젝트로 가져오고 사용할 환경에 서버 전용 변수 `DATABASE_URL`, `OWNER_KEY`와 필요하면 `NVIDIA_API_KEY`를 등록합니다. 앱 연결에는 Supabase의 풀러 연결 문자열을 사용할 수 있습니다. 배포 전에 대상 DB를 지정하여 `npm run migrate`를 한 번 실행합니다. 마이그레이션은 적용 이력을 기록하며 재실행할 수 있습니다. 빌드 명령은 `npm run build`입니다. 공유 데이터에 대한 쓰기를 막으려면 미리보기 배포에는 별도 DB를 연결합니다.
 
 ## 계층
 
