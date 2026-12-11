@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 const key = () => process.env.OWNER_KEY ?? "";
-export const configured = () => Boolean(key()?.length >= 32);
+export const configured = () => Boolean(key());
 const sign = (value: string) =>
   createHmac("sha256", key()).update(value).digest("hex");
 function equal(a: string, b: string) {

@@ -8,7 +8,7 @@ Node.js 22.9 이상과 PostgreSQL을 준비합니다.
 
 1. `npm ci`로 의존성을 설치합니다.
 2. `.env.example`을 `.env.local`로 복사합니다. `DATABASE_URL`에는 대상 PostgreSQL 연결 문자열을 설정합니다. Supabase를 사용하면 프로젝트의 Connect 메뉴에서 제공하는 PostgreSQL 연결 문자열과 연결 보안 설정을 사용합니다.
-3. `openssl rand -hex 32`로 개인 접속 키를 생성해 `OWNER_KEY`에 저장합니다. 이 값은 앱 로그인에도 사용합니다.
+3. 원하는 개인 접속 키를 `OWNER_KEY`에 저장합니다. 이 값은 앱 로그인에도 사용합니다.
 4. `npm run migrate`로 테이블을 생성하고 `npm run dev`로 앱을 시작합니다.
 5. 브라우저에서 http://localhost:3000 을 열고 접속 키를 입력합니다.
 
