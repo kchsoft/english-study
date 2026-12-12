@@ -155,6 +155,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     setCollapsed(new Set());
     setHistoryError("");
     setHistoryLoading(true);
+    setHistoryMoreLoading(false);
     const timer = setTimeout(async () => {
       try {
         const page = await request<HistoryPage>(
@@ -223,8 +224,10 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
               e instanceof Error ? e.message : "다음 기록을 불러올 수 없어요.",
             );
         } finally {
-          historyPending.current = false;
-          if (!controller.signal.aborted) setHistoryMoreLoading(false);
+          if (!controller.signal.aborted) {
+            historyPending.current = false;
+            setHistoryMoreLoading(false);
+          }
         }
       },
       { rootMargin: "300px" },
