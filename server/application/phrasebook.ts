@@ -2,9 +2,11 @@ import {
   isKind,
   type Expression,
   type ExpressionInput,
+  type ExpressionDate,
 } from "../../types/expression";
 export interface ExpressionRepository {
-  list(query: string, kind: string): Promise<Expression[]>;
+  list(query: string, kind: string, date: string): Promise<Expression[]>;
+  dates(): Promise<ExpressionDate[]>;
   save(
     id: string | null,
     value: ExpressionInput,
@@ -44,7 +46,19 @@ function validate(value: unknown): ExpressionInput {
 }
 export function phrasebook(repository: ExpressionRepository) {
   return {
-    list: (query: string, kind: string) => repository.list(query, kind),
+    list: (query: string, kind: string, date: string) => {
+      if (date) {
+        const parsed = new Date(date + "T00:00:00Z");
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+          Number.isNaN(parsed.getTime()) ||
+          parsed.toISOString().slice(0, 10) !== date
+        )
+          throw new InvalidInput();
+      }
+      return repository.list(query, kind, date);
+    },
+    dates: () => repository.dates(),
     save: (id: string | null, value: unknown) =>
       repository.save(id, validate(value)),
     remove: (id: string) => repository.remove(id),

@@ -12,6 +12,11 @@ export interface ExpressionInput {
 }
 export interface Expression extends ExpressionInput {
   id: string;
+  createdAt: string;
+}
+export interface ExpressionDate {
+  date: string;
+  count: number;
 }
 export type Draft = ExpressionInput & { id?: string };
 export function isKind(value: unknown): value is Kind {

@@ -13,19 +13,31 @@ function pool() {
   }));
 }
 export const repository: ExpressionRepository = {
-  async list(query, kind) {
+  async list(query, kind, date) {
     const result = await pool().query<Expression>(
       `
       SELECT e.id,e.kind,e.term,e.meaning,
+        to_char(e.created_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS "createdAt",
         COALESCE((SELECT json_agg(json_build_object('english',x.english,'situation',x.situation) ORDER BY position)
           FROM examples x WHERE x.expression_id=e.id),'[]') AS examples
       FROM expressions e
       WHERE ($2='' OR e.kind=$2) AND
+        ($3='' OR (e.created_at AT TIME ZONE 'Asia/Seoul')::date=$3::date) AND
         (strpos(lower(e.term),lower($1))>0 OR strpos(lower(e.meaning),lower($1))>0
         OR EXISTS (SELECT FROM examples x WHERE x.expression_id=e.id AND
           (strpos(lower(x.english),lower($1))>0 OR strpos(lower(x.situation),lower($1))>0)))
       ORDER BY e.updated_at DESC,e.id`,
-      [query, kind],
+      [query, kind, date],
+    );
+    return result.rows;
+  },
+  async dates() {
+    const result = await pool().query<{ date: string; count: number }>(
+      `SELECT to_char((created_at AT TIME ZONE 'Asia/Seoul')::date, 'YYYY-MM-DD') AS date,
+        count(*)::int AS count
+       FROM expressions
+       GROUP BY (created_at AT TIME ZONE 'Asia/Seoul')::date
+       ORDER BY date DESC`,
     );
     return result.rows;
   },

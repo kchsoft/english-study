@@ -9,16 +9,19 @@ try {
   await client.query(
     "CREATE TABLE IF NOT EXISTS phrasebook_migrations (name text PRIMARY KEY)",
   );
-  const name = "001_phrasebook.sql";
-  const applied = await client.query(
-    "SELECT 1 FROM phrasebook_migrations WHERE name=$1",
-    [name],
-  );
-  if (!applied.rowCount) {
-    await client.query(
-      await readFile(new URL("../db/" + name, import.meta.url), "utf8"),
+  for (const name of ["001_phrasebook.sql", "002_created_at.sql"]) {
+    const applied = await client.query(
+      "SELECT 1 FROM phrasebook_migrations WHERE name=$1",
+      [name],
     );
-    await client.query("INSERT INTO phrasebook_migrations VALUES ($1)", [name]);
+    if (!applied.rowCount) {
+      await client.query(
+        await readFile(new URL("../db/" + name, import.meta.url), "utf8"),
+      );
+      await client.query("INSERT INTO phrasebook_migrations VALUES ($1)", [
+        name,
+      ]);
+    }
   }
   await client.query("COMMIT");
 } catch (error) {
