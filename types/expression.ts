@@ -18,6 +18,13 @@ export interface ExpressionDate {
   date: string;
   count: number;
 }
+export interface ExpressionGroup extends ExpressionDate {
+  items: Expression[];
+}
+export interface HistoryPage {
+  groups: ExpressionGroup[];
+  nextCursor: string | null;
+}
 export type Draft = ExpressionInput & { id?: string };
 export function isKind(value: unknown): value is Kind {
   return kinds.some((kind) => kind === value);

@@ -3,6 +3,7 @@ import {
   type Expression,
   type ExpressionInput,
   type ExpressionDate,
+  type HistoryPage,
 } from "../../types/expression";
 export interface ExpressionRepository {
   list(
@@ -12,6 +13,7 @@ export interface ExpressionRepository {
     order: string,
   ): Promise<Expression[]>;
   dates(): Promise<ExpressionDate[]>;
+  history(query: string, kind: string, before: string): Promise<HistoryPage>;
   save(
     id: string | null,
     value: ExpressionInput,
@@ -31,6 +33,16 @@ function text(value: unknown, required = true) {
   )
     throw new InvalidInput();
   return value.trim();
+}
+function validDate(date: string) {
+  if (!date) return;
+  const parsed = new Date(date + "T00:00:00Z");
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== date
+  )
+    throw new InvalidInput();
 }
 function validate(value: unknown): ExpressionInput {
   const entry = record(value);
@@ -52,19 +64,28 @@ function validate(value: unknown): ExpressionInput {
 export function phrasebook(repository: ExpressionRepository) {
   return {
     list: (query: string, kind: string, date: string, order: string) => {
-      if (date) {
-        const parsed = new Date(date + "T00:00:00Z");
-        if (
-          !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-          Number.isNaN(parsed.getTime()) ||
-          parsed.toISOString().slice(0, 10) !== date
-        )
-          throw new InvalidInput();
-      }
+      validDate(date);
       if (order !== "" && order !== "created") throw new InvalidInput();
       return repository.list(query, kind, date, order);
     },
     dates: () => repository.dates(),
+    history: async (
+      query: string,
+      kind: string,
+      before: string,
+      date: string,
+    ) => {
+      validDate(before);
+      validDate(date);
+      if (date) {
+        const items = await repository.list(query, kind, date, "created");
+        return {
+          groups: items.length ? [{ date, count: items.length, items }] : [],
+          nextCursor: null,
+        };
+      }
+      return repository.history(query, kind, before);
+    },
     save: (id: string | null, value: unknown) =>
       repository.save(id, validate(value)),
     remove: (id: string) => repository.remove(id),

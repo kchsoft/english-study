@@ -1,6 +1,6 @@
 import "server-only";
 import pg from "pg";
-import type { Expression } from "../../types/expression";
+import type { Expression, HistoryPage } from "../../types/expression";
 import type { ExpressionRepository } from "../application/phrasebook";
 const cache = globalThis as typeof globalThis & { phrasebookPool?: pg.Pool };
 function pool() {
@@ -42,6 +42,51 @@ export const repository: ExpressionRepository = {
        ORDER BY date DESC`,
     );
     return result.rows;
+  },
+  async history(query, kind, before): Promise<HistoryPage> {
+    const pageSize = 10;
+    const days = await pool().query<{ date: string; count: number }>(
+      `SELECT to_char((e.created_at AT TIME ZONE 'Asia/Seoul')::date, 'YYYY-MM-DD') AS date,
+        count(*)::int AS count
+       FROM expressions e
+       WHERE ($2='' OR e.kind=$2)
+         AND ($3='' OR e.created_at < (NULLIF($3,'')::date::timestamp AT TIME ZONE 'Asia/Seoul'))
+         AND (strpos(lower(e.term),lower($1))>0 OR strpos(lower(e.meaning),lower($1))>0
+           OR EXISTS (SELECT FROM examples x WHERE x.expression_id=e.id AND
+             (strpos(lower(x.english),lower($1))>0 OR strpos(lower(x.situation),lower($1))>0)))
+       GROUP BY (e.created_at AT TIME ZONE 'Asia/Seoul')::date
+       ORDER BY date DESC
+       LIMIT $4`,
+      [query, kind, before, pageSize + 1],
+    );
+    const page = days.rows.slice(0, pageSize);
+    if (!page.length) return { groups: [], nextCursor: null };
+
+    const result = await pool().query<Expression>(
+      `SELECT e.id,e.kind,e.term,e.meaning,
+        to_char(e.created_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS "createdAt",
+        COALESCE((SELECT json_agg(json_build_object('english',x.english,'situation',x.situation) ORDER BY position)
+          FROM examples x WHERE x.expression_id=e.id),'[]') AS examples
+       FROM expressions e
+       WHERE (e.created_at AT TIME ZONE 'Asia/Seoul')::date = ANY($1::date[])
+         AND ($3='' OR e.kind=$3)
+         AND (strpos(lower(e.term),lower($2))>0 OR strpos(lower(e.meaning),lower($2))>0
+           OR EXISTS (SELECT FROM examples x WHERE x.expression_id=e.id AND
+             (strpos(lower(x.english),lower($2))>0 OR strpos(lower(x.situation),lower($2))>0)))
+       ORDER BY e.created_at DESC,e.id`,
+      [page.map((day) => day.date), query, kind],
+    );
+    const grouped = new Map(page.map((day) => [day.date, [] as Expression[]]));
+    for (const item of result.rows) grouped.get(item.createdAt)?.push(item);
+    return {
+      groups: page.map((day) => ({
+        date: day.date,
+        count: grouped.get(day.date)?.length ?? 0,
+        items: grouped.get(day.date) ?? [],
+      })),
+      nextCursor:
+        days.rows.length > pageSize ? page[page.length - 1].date : null,
+    };
   },
   async save(id, { kind, term, meaning, examples }) {
     const client = await pool().connect();
