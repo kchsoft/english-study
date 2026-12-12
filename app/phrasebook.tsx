@@ -2,10 +2,19 @@
 import { useEffect, useState } from "react";
 import Editor from "./editor";
 import { request } from "./request";
-import type { Draft, Example, Expression } from "../types/expression";
+import type {
+  Draft,
+  Example,
+  Expression,
+  ExpressionDate,
+} from "../types/expression";
 const base = "/api/expressions";
 const blank: Draft = { kind: "숙어", term: "", meaning: "", examples: [] };
 const sessionSize = 10;
+function dateLabel(date: string) {
+  const [year, month, day] = date.split("-");
+  return `${year}년 ${Number(month)}월 ${Number(day)}일`;
+}
 function deal(pool: Example[]) {
   const deck = [...pool];
   for (let i = deck.length - 1; i > 0; i--) {
@@ -36,9 +45,11 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
   const [login, setLogin] = useState(signedIn),
     [error, setError] = useState(""),
     [items, setItems] = useState<Expression[]>([]),
+    [dates, setDates] = useState<ExpressionDate[]>([]),
     [id, select] = useState<string | null>(null);
   const [query, setQuery] = useState(""),
     [kind, setKind] = useState(""),
+    [date, setDate] = useState(""),
     [revision, refresh] = useState(0),
     [loading, setLoading] = useState(true);
   const [editor, edit] = useState<{ initial: Draft; append?: boolean } | null>(
@@ -52,6 +63,21 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
   const [detailOpen, setDetailOpen] = useState(false);
   useEffect(() => {
     if (!login) return;
+    let active = true;
+    request<ExpressionDate[]>("/api/dates")
+      .then((rows) => {
+        if (active) setDates(rows);
+      })
+      .catch((e) => {
+        if (active)
+          setError(e instanceof Error ? e.message : "날짜를 불러올 수 없어요.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [login, revision]);
+  useEffect(() => {
+    if (!login) return;
     const controller = new AbortController();
     setError("");
     setLoading(true);
@@ -63,6 +89,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
             new URLSearchParams({
               q: practice ? "" : query,
               kind: practice ? "" : kind,
+              date: practice ? "" : date,
             }),
           { signal: controller.signal },
         );
@@ -89,7 +116,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [login, query, kind, revision, practice]);
+  }, [login, query, kind, date, revision, practice]);
   const current = items.find((d) => d.id === id) || items[0];
   async function commit(draft: Draft, remove: boolean) {
     const path = draft.id ? base + "/" + draft.id : base;
@@ -104,6 +131,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     setLoading(true);
     setKind("");
     setQuery("");
+    setDate("");
     refresh((v) => v + 1);
   }
   function restart(examples = pool) {
@@ -234,6 +262,41 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                     </button>
                   ))}
                 </div>
+                {dates.length > 0 && (
+                  <div className="mb-4">
+                    <h2 className="mb-2 text-sm font-semibold">추가한 날짜</h2>
+                    <div
+                      className="flex gap-2 overflow-x-auto pb-1 md:flex-wrap"
+                      aria-label="추가한 날짜 선택"
+                    >
+                      <button
+                        aria-pressed={!date}
+                        className={`shrink-0 text-sm ${!date ? "border-forest bg-forest text-white" : ""}`}
+                        onClick={() => {
+                          setDate("");
+                          select(null);
+                          setDetailOpen(false);
+                        }}
+                      >
+                        전체
+                      </button>
+                      {dates.map((entry) => (
+                        <button
+                          key={entry.date}
+                          aria-pressed={date === entry.date}
+                          className={`shrink-0 text-sm ${date === entry.date ? "border-forest bg-forest text-white" : ""}`}
+                          onClick={() => {
+                            setDate(entry.date);
+                            select(null);
+                            setDetailOpen(false);
+                          }}
+                        >
+                          {dateLabel(entry.date)} · {entry.count}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {!items.length && (
                   <p
                     className="py-4 text-sm text-stone-600 md:hidden"
@@ -243,7 +306,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                       ? "불러오는 중…"
                       : error
                         ? "표현을 불러올 수 없어요."
-                        : query || kind
+                        : query || kind || date
                           ? "검색 결과가 없어요."
                           : "기억하고 싶은 첫 표현을 추가해 보세요."}
                   </p>
@@ -297,6 +360,9 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                         <Sound text={current.term} />
                       </div>
                       <p>{current.meaning}</p>
+                      <small className="mt-3 block text-stone-600">
+                        추가한 날짜 · {dateLabel(current.createdAt)}
+                      </small>
                     </div>
                     <div className="p-5 md:p-7">
                       <div className="flex items-center justify-between gap-3">
@@ -331,7 +397,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                       ? "불러오는 중…"
                       : error
                         ? "표현을 불러올 수 없어요."
-                        : query || kind
+                        : query || kind || date
                           ? "검색 결과가 없어요."
                           : "기억하고 싶은 첫 표현을 추가해 보세요."}
                   </p>
