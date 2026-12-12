@@ -7,6 +7,8 @@ import type {
   Example,
   Expression,
   ExpressionDate,
+  ExpressionGroup,
+  HistoryPage,
 } from "../types/expression";
 const base = "/api/expressions";
 const blank: Draft = { kind: "숙어", term: "", meaning: "", examples: [] };
@@ -14,6 +16,16 @@ const sessionSize = 10;
 function dateLabel(date: string) {
   const [year, month, day] = date.split("-");
   return `${year}년 ${Number(month)}월 ${Number(day)}일`;
+}
+function monthLabel(month: string) {
+  const [year, value] = month.split("-");
+  return `${year}년 ${Number(value)}월`;
+}
+function moveMonth(month: string, distance: number) {
+  const [year, value] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, value - 1 + distance, 1))
+    .toISOString()
+    .slice(0, 7);
 }
 function deal(pool: Example[]) {
   const deck = [...pool];
@@ -43,14 +55,23 @@ function Sound({ text }: { text: string }) {
 }
 export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
   const listScroll = useRef<number | null>(null);
+  const historyEnd = useRef<HTMLDivElement>(null);
+  const historyPending = useRef(false);
   const [login, setLogin] = useState(signedIn),
     [error, setError] = useState(""),
     [items, setItems] = useState<Expression[]>([]),
     [dates, setDates] = useState<ExpressionDate[]>([]),
+    [historyGroups, setHistoryGroups] = useState<ExpressionGroup[]>([]),
+    [nextCursor, setNextCursor] = useState<string | null>(null),
+    [historyLoading, setHistoryLoading] = useState(false),
+    [historyMoreLoading, setHistoryMoreLoading] = useState(false),
+    [historyError, setHistoryError] = useState(""),
+    [collapsed, setCollapsed] = useState<Set<string>>(new Set()),
+    [calendarMonth, setCalendarMonth] = useState(""),
+    [selectedDate, setSelectedDate] = useState(""),
     [id, select] = useState<string | null>(null);
   const [query, setQuery] = useState(""),
     [kind, setKind] = useState(""),
-    [date, setDate] = useState(""),
     [view, setView] = useState<"list" | "grouped">("list"),
     [revision, refresh] = useState(0),
     [loading, setLoading] = useState(true);
@@ -85,7 +106,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     };
   }, [login, revision]);
   useEffect(() => {
-    if (!login) return;
+    if (!login || (view === "grouped" && !practice)) return;
     const controller = new AbortController();
     setError("");
     setLoading(true);
@@ -97,8 +118,8 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
             new URLSearchParams({
               q: practice ? "" : query,
               kind: practice ? "" : kind,
-              date: practice ? "" : date,
-              order: practice || view === "list" ? "" : "created",
+              date: "",
+              order: "",
             }),
           { signal: controller.signal },
         );
@@ -125,16 +146,135 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [login, query, kind, date, view, revision, practice]);
-  const current = items.find((d) => d.id === id) || items[0];
-  const groups = Array.from(
-    items.reduce((map, item) => {
-      const entries = map.get(item.createdAt) ?? [];
-      entries.push(item);
-      map.set(item.createdAt, entries);
-      return map;
-    }, new Map<string, Expression[]>()),
-  ).sort(([a], [b]) => b.localeCompare(a));
+  }, [login, query, kind, view, revision, practice]);
+  useEffect(() => {
+    if (!login || practice || view !== "grouped") return;
+    const controller = new AbortController();
+    setHistoryGroups([]);
+    setNextCursor(null);
+    setCollapsed(new Set());
+    setHistoryError("");
+    setHistoryLoading(true);
+    setHistoryMoreLoading(false);
+    const timer = setTimeout(async () => {
+      try {
+        const page = await request<HistoryPage>(
+          "/api/history?" +
+            new URLSearchParams({ q: query, kind, date: selectedDate }),
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        setHistoryGroups(page.groups);
+        setCollapsed(new Set(page.groups.slice(1).map((group) => group.date)));
+        setNextCursor(page.nextCursor);
+      } catch (e) {
+        if (!controller.signal.aborted)
+          setHistoryError(
+            e instanceof Error ? e.message : "날짜별 기록을 불러올 수 없어요.",
+          );
+      } finally {
+        if (!controller.signal.aborted) setHistoryLoading(false);
+      }
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [login, practice, view, query, kind, selectedDate, revision]);
+  useEffect(() => {
+    if (
+      !login ||
+      practice ||
+      view !== "grouped" ||
+      selectedDate ||
+      !nextCursor ||
+      historyLoading ||
+      historyError ||
+      !historyEnd.current
+    )
+      return;
+    const controller = new AbortController();
+    const observer = new IntersectionObserver(
+      async ([entry]) => {
+        if (!entry.isIntersecting || historyPending.current) return;
+        historyPending.current = true;
+        setHistoryMoreLoading(true);
+        try {
+          const page = await request<HistoryPage>(
+            "/api/history?" +
+              new URLSearchParams({ q: query, kind, before: nextCursor }),
+            { signal: controller.signal },
+          );
+          if (controller.signal.aborted) return;
+          setHistoryGroups((previous) => {
+            const existing = new Set(previous.map((group) => group.date));
+            return [
+              ...previous,
+              ...page.groups.filter((group) => !existing.has(group.date)),
+            ];
+          });
+          setCollapsed(
+            (previous) =>
+              new Set([...previous, ...page.groups.map((group) => group.date)]),
+          );
+          setNextCursor(page.nextCursor);
+        } catch (e) {
+          if (!controller.signal.aborted)
+            setHistoryError(
+              e instanceof Error ? e.message : "다음 기록을 불러올 수 없어요.",
+            );
+        } finally {
+          if (!controller.signal.aborted) {
+            historyPending.current = false;
+            setHistoryMoreLoading(false);
+          }
+        }
+      },
+      { rootMargin: "300px" },
+    );
+    observer.observe(historyEnd.current);
+    return () => {
+      observer.disconnect();
+      controller.abort();
+      historyPending.current = false;
+    };
+  }, [
+    login,
+    practice,
+    view,
+    query,
+    kind,
+    selectedDate,
+    revision,
+    nextCursor,
+    historyLoading,
+    historyError,
+  ]);
+  const current =
+    view === "grouped" && !practice
+      ? (historyGroups
+          .flatMap((group) => group.items)
+          .find((item) => item.id === id) ?? historyGroups[0]?.items[0])
+      : items.find((item) => item.id === id) || items[0];
+  const displayedMonth =
+    calendarMonth ||
+    dates[0]?.date.slice(0, 7) ||
+    new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Asia/Seoul",
+      year: "numeric",
+      month: "2-digit",
+    }).format(new Date());
+  const [calendarYear, calendarMonthNumber] = displayedMonth
+    .split("-")
+    .map(Number);
+  const firstWeekday =
+    (new Date(Date.UTC(calendarYear, calendarMonthNumber - 1, 1)).getUTCDay() +
+      6) %
+    7;
+  const daysInMonth = new Date(
+    Date.UTC(calendarYear, calendarMonthNumber, 0),
+  ).getUTCDate();
+  const dateCounts = new Map(dates.map((entry) => [entry.date, entry.count]));
   function row(item: Expression, grouped = false) {
     return (
       <button
@@ -176,9 +316,11 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     select(remove ? null : result.id);
     setDetailOpen(!remove);
     setLoading(true);
-    setKind("");
-    setQuery("");
-    setDate("");
+    if (!draft.id) {
+      setKind("");
+      setQuery("");
+      setSelectedDate("");
+    }
     refresh((v) => v + 1);
   }
   function restart(examples = pool) {
@@ -312,7 +454,6 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                         : ""
                     }
                     onClick={() => {
-                      setDate("");
                       setView("grouped");
                     }}
                   >
@@ -340,42 +481,75 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                     </button>
                   ))}
                 </div>
-                {view === "list" && dates.length > 0 && (
-                  <div className="mb-4">
-                    <h2 className="mb-2 text-sm font-semibold">추가한 날짜</h2>
-                    <div
-                      className="flex gap-2 overflow-x-auto pb-1 md:flex-wrap"
-                      aria-label="추가한 날짜 선택"
-                    >
+                {view === "grouped" && (
+                  <div
+                    className="mb-5 rounded-xl border border-stone-200 p-3"
+                    aria-label="날짜 선택"
+                  >
+                    <div className="mb-3 flex items-center justify-between gap-2">
                       <button
-                        aria-pressed={!date}
-                        className={`shrink-0 text-sm ${!date ? "border-forest bg-forest text-white" : ""}`}
-                        onClick={() => {
-                          setDate("");
-                          select(null);
-                          setDetailOpen(false);
-                        }}
+                        aria-label="이전 달"
+                        onClick={() =>
+                          setCalendarMonth(moveMonth(displayedMonth, -1))
+                        }
                       >
-                        전체
+                        ‹
                       </button>
-                      {dates.map((entry) => (
-                        <button
-                          key={entry.date}
-                          aria-pressed={date === entry.date}
-                          className={`shrink-0 text-sm ${date === entry.date ? "border-forest bg-forest text-white" : ""}`}
-                          onClick={() => {
-                            setDate(entry.date);
-                            select(null);
-                            setDetailOpen(false);
-                          }}
-                        >
-                          {dateLabel(entry.date)} · {entry.count}
-                        </button>
+                      <strong>{monthLabel(displayedMonth)}</strong>
+                      <button
+                        aria-label="다음 달"
+                        onClick={() =>
+                          setCalendarMonth(moveMonth(displayedMonth, 1))
+                        }
+                      >
+                        ›
+                      </button>
+                    </div>
+                    <div
+                      className="grid grid-cols-7 gap-1 text-center text-xs text-stone-500"
+                      aria-hidden="true"
+                    >
+                      {["월", "화", "수", "목", "금", "토", "일"].map((day) => (
+                        <span key={day}>{day}</span>
                       ))}
                     </div>
+                    <div className="mt-1 grid grid-cols-7 gap-1">
+                      {Array.from({ length: firstWeekday }, (_, index) => (
+                        <span key={`empty-${index}`} />
+                      ))}
+                      {Array.from({ length: daysInMonth }, (_, index) => {
+                        const dateValue = `${displayedMonth}-${String(index + 1).padStart(2, "0")}`;
+                        const count = dateCounts.get(dateValue) ?? 0;
+                        return (
+                          <button
+                            key={dateValue}
+                            aria-label={`${dateLabel(dateValue)} ${count}개`}
+                            aria-pressed={selectedDate === dateValue}
+                            className={`min-w-0 p-1 text-sm ${selectedDate === dateValue ? "border-forest bg-forest text-white" : count ? "bg-sage" : "border-transparent bg-transparent text-stone-400"}`}
+                            onClick={() => {
+                              setSelectedDate(dateValue);
+                              select(null);
+                            }}
+                          >
+                            {index + 1}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedDate && (
+                      <button
+                        className="mt-3 w-full text-sm text-forest"
+                        onClick={() => {
+                          setSelectedDate("");
+                          select(null);
+                        }}
+                      >
+                        전체 기록 보기
+                      </button>
+                    )}
                   </div>
                 )}
-                {!items.length && (
+                {view === "list" && !items.length && (
                   <p
                     className="py-4 text-sm text-stone-600 md:hidden"
                     role="status"
@@ -384,27 +558,27 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                       ? "불러오는 중…"
                       : error
                         ? "표현을 불러올 수 없어요."
-                        : query || kind || date
+                        : query || kind
                           ? "검색 결과가 없어요."
                           : "기억하고 싶은 첫 표현을 추가해 보세요."}
                   </p>
                 )}
-                {!loading &&
+                {view === "list" &&
+                  !loading &&
                   !error &&
                   !items.length &&
-                  (query || kind || date) && (
+                  (query || kind) && (
                     <button
                       className="mb-3 text-sm text-forest"
                       onClick={() => {
                         setQuery("");
                         setKind("");
-                        setDate("");
                       }}
                     >
                       조건 지우기
                     </button>
                   )}
-                {view === "grouped" && groups.length > 0 && (
+                {view === "grouped" && historyGroups.length > 0 && (
                   <p className="mb-3 text-xs text-stone-600">
                     이전에 저장한 표현의 날짜는 마지막 수정 날짜일 수 있어요.
                   </p>
@@ -413,24 +587,69 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                   <div>{items.map((item) => row(item))}</div>
                 ) : (
                   <div>
-                    {groups.map(([groupDate, entries]) => (
-                      <section key={groupDate} className="mb-5 last:mb-0">
-                        <h2 className="m-0">
+                    {historyLoading && (
+                      <p role="status">날짜별 기록을 불러오는 중…</p>
+                    )}
+                    {historyError && (
+                      <p role="alert">
+                        {historyError}{" "}
+                        <button onClick={() => refresh((value) => value + 1)}>
+                          다시 시도
+                        </button>
+                      </p>
+                    )}
+                    {!historyLoading &&
+                      !historyError &&
+                      !historyGroups.length && (
+                        <p role="status">
+                          {selectedDate
+                            ? "이 날짜에 저장한 표현이 없어요."
+                            : query || kind
+                              ? "검색 결과가 없어요."
+                              : "저장한 표현이 없어요."}
+                        </p>
+                      )}
+                    {historyGroups.map((group) => (
+                      <section key={group.date} className="mb-4 last:mb-0">
+                        <h2 className="m-0 text-base">
                           <button
-                            className="w-full border-0 bg-transparent px-2 py-2 text-left text-base font-semibold text-forest"
-                            aria-label={`${dateLabel(groupDate)} 표현 ${entries.length}개만 보기`}
+                            className="w-full bg-sage px-3 py-2 text-left text-base font-semibold text-forest"
+                            aria-expanded={!collapsed.has(group.date)}
                             onClick={() => {
-                              setDate(groupDate);
-                              setView("list");
-                              select(null);
+                              setCollapsed((previous) => {
+                                const next = new Set(previous);
+                                if (next.has(group.date))
+                                  next.delete(group.date);
+                                else next.add(group.date);
+                                return next;
+                              });
                             }}
                           >
-                            {dateLabel(groupDate)} · {entries.length}개
+                            {dateLabel(group.date)} · {group.count}개{" "}
+                            <span aria-hidden="true">
+                              {collapsed.has(group.date) ? "⌄" : "⌃"}
+                            </span>
                           </button>
                         </h2>
-                        {entries.map((item) => row(item, true))}
+                        {!collapsed.has(group.date) && (
+                          <div id={`date-group-${group.date}`}>
+                            {group.items.map((item) => row(item, true))}
+                          </div>
+                        )}
                       </section>
                     ))}
+                    {!selectedDate && nextCursor && (
+                      <div
+                        ref={historyEnd}
+                        className="h-2"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {historyMoreLoading && (
+                      <p role="status" className="py-3 text-center text-sm">
+                        이전 기록을 불러오는 중…
+                      </p>
+                    )}
                   </div>
                 )}
               </aside>
@@ -452,9 +671,6 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                         <Sound text={current.term} />
                       </div>
                       <p>{current.meaning}</p>
-                      <small className="mt-3 block text-stone-600">
-                        추가한 날짜 · {dateLabel(current.createdAt)}
-                      </small>
                     </div>
                     <div className="p-5 md:p-7">
                       <div className="flex items-center justify-between gap-3">
@@ -489,7 +705,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                       ? "불러오는 중…"
                       : error
                         ? "표현을 불러올 수 없어요."
-                        : query || kind || date
+                        : query || kind || selectedDate
                           ? "검색 결과가 없어요."
                           : "기억하고 싶은 첫 표현을 추가해 보세요."}
                   </p>
