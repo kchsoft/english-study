@@ -5,7 +5,12 @@ import {
   type ExpressionDate,
 } from "../../types/expression";
 export interface ExpressionRepository {
-  list(query: string, kind: string, date: string): Promise<Expression[]>;
+  list(
+    query: string,
+    kind: string,
+    date: string,
+    order: string,
+  ): Promise<Expression[]>;
   dates(): Promise<ExpressionDate[]>;
   save(
     id: string | null,
@@ -46,7 +51,7 @@ function validate(value: unknown): ExpressionInput {
 }
 export function phrasebook(repository: ExpressionRepository) {
   return {
-    list: (query: string, kind: string, date: string) => {
+    list: (query: string, kind: string, date: string, order: string) => {
       if (date) {
         const parsed = new Date(date + "T00:00:00Z");
         if (
@@ -56,7 +61,8 @@ export function phrasebook(repository: ExpressionRepository) {
         )
           throw new InvalidInput();
       }
-      return repository.list(query, kind, date);
+      if (order !== "" && order !== "created") throw new InvalidInput();
+      return repository.list(query, kind, date, order);
     },
     dates: () => repository.dates(),
     save: (id: string | null, value: unknown) =>

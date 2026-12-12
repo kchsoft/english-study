@@ -5,6 +5,7 @@ export const GET = endpoint((book, req) => {
     p.get("q")?.trim() ?? "",
     p.get("kind") ?? "",
     p.get("date") ?? "",
+    p.get("order") ?? "",
   );
 });
 export const POST = endpoint(async (book, req) =>

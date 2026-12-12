@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Editor from "./editor";
 import { request } from "./request";
 import type {
@@ -42,6 +42,7 @@ function Sound({ text }: { text: string }) {
   );
 }
 export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
+  const listScroll = useRef<number | null>(null);
   const [login, setLogin] = useState(signedIn),
     [error, setError] = useState(""),
     [items, setItems] = useState<Expression[]>([]),
@@ -50,6 +51,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
   const [query, setQuery] = useState(""),
     [kind, setKind] = useState(""),
     [date, setDate] = useState(""),
+    [view, setView] = useState<"list" | "grouped">("list"),
     [revision, refresh] = useState(0),
     [loading, setLoading] = useState(true);
   const [editor, edit] = useState<{ initial: Draft; append?: boolean } | null>(
@@ -61,6 +63,12 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     [round, setRound] = useState(0),
     [shown, reveal] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!detailOpen && listScroll.current !== null) {
+      window.scrollTo(0, listScroll.current);
+      listScroll.current = null;
+    }
+  }, [detailOpen]);
   useEffect(() => {
     if (!login) return;
     let active = true;
@@ -90,6 +98,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
               q: practice ? "" : query,
               kind: practice ? "" : kind,
               date: practice ? "" : date,
+              order: practice || view === "list" ? "" : "created",
             }),
           { signal: controller.signal },
         );
@@ -116,8 +125,46 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [login, query, kind, date, revision, practice]);
+  }, [login, query, kind, date, view, revision, practice]);
   const current = items.find((d) => d.id === id) || items[0];
+  const groups = Array.from(
+    items.reduce((map, item) => {
+      const entries = map.get(item.createdAt) ?? [];
+      entries.push(item);
+      map.set(item.createdAt, entries);
+      return map;
+    }, new Map<string, Expression[]>()),
+  ).sort(([a], [b]) => b.localeCompare(a));
+  function row(item: Expression, grouped = false) {
+    return (
+      <button
+        key={item.id}
+        className={
+          "flex w-full items-center justify-between gap-3 border-0 border-t border-stone-200 px-2 py-3 text-left md:block [&_b]:block [&_b]:font-serif [&_b]:text-xl " +
+          (item.id === current?.id
+            ? "rounded-none bg-transparent md:rounded-lg md:bg-sage"
+            : "rounded-none bg-transparent")
+        }
+        onClick={() => {
+          select(item.id);
+          setDetailOpen(true);
+          if (window.matchMedia("(max-width: 47.99rem)").matches) {
+            listScroll.current = window.scrollY;
+            window.scrollTo(0, 0);
+          }
+        }}
+      >
+        <span className="min-w-0">
+          <b lang="en">{item.term}</b>
+          <small>{item.meaning}</small>
+          {grouped && <small>{item.kind}</small>}
+        </span>
+        <span aria-hidden="true" className="text-xl text-stone-500 md:hidden">
+          ›
+        </span>
+      </button>
+    );
+  }
   async function commit(draft: Draft, remove: boolean) {
     const path = draft.id ? base + "/" + draft.id : base;
     const result = await request<{ id: string }>(path, {
@@ -241,6 +288,37 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
               <aside
                 className={`h-fit rounded-2xl border border-stone-200 bg-paper p-4 md:block md:p-5 ${detailOpen ? "hidden" : ""}`}
               >
+                <div
+                  className="mb-4 grid grid-cols-2 gap-2"
+                  aria-label="표현 보기 방식"
+                  role="group"
+                >
+                  <button
+                    aria-pressed={view === "list"}
+                    className={
+                      view === "list"
+                        ? "border-forest bg-forest text-white"
+                        : ""
+                    }
+                    onClick={() => setView("list")}
+                  >
+                    목록
+                  </button>
+                  <button
+                    aria-pressed={view === "grouped"}
+                    className={
+                      view === "grouped"
+                        ? "border-forest bg-forest text-white"
+                        : ""
+                    }
+                    onClick={() => {
+                      setDate("");
+                      setView("grouped");
+                    }}
+                  >
+                    날짜별
+                  </button>
+                </div>
                 <input
                   type="search"
                   aria-label="표현 검색"
@@ -262,7 +340,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                     </button>
                   ))}
                 </div>
-                {dates.length > 0 && (
+                {view === "list" && dates.length > 0 && (
                   <div className="mb-4">
                     <h2 className="mb-2 text-sm font-semibold">추가한 날짜</h2>
                     <div
@@ -311,36 +389,50 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                           : "기억하고 싶은 첫 표현을 추가해 보세요."}
                   </p>
                 )}
-                <div>
-                  {items.map((d) => (
+                {!loading &&
+                  !error &&
+                  !items.length &&
+                  (query || kind || date) && (
                     <button
-                      key={d.id}
-                      className={
-                        "flex w-full items-center justify-between gap-3 border-0 border-t border-stone-200 px-2 py-3 text-left md:block [&_b]:block [&_b]:font-serif [&_b]:text-xl " +
-                        (d.id === current?.id
-                          ? "rounded-none bg-transparent md:rounded-lg md:bg-sage"
-                          : "rounded-none bg-transparent")
-                      }
+                      className="mb-3 text-sm text-forest"
                       onClick={() => {
-                        select(d.id);
-                        setDetailOpen(true);
-                        if (window.matchMedia("(max-width: 47.99rem)").matches)
-                          window.scrollTo(0, 0);
+                        setQuery("");
+                        setKind("");
+                        setDate("");
                       }}
                     >
-                      <span className="min-w-0">
-                        <b lang="en">{d.term}</b>
-                        <small>{d.meaning}</small>
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="text-xl text-stone-500 md:hidden"
-                      >
-                        ›
-                      </span>
+                      조건 지우기
                     </button>
-                  ))}
-                </div>
+                  )}
+                {view === "grouped" && groups.length > 0 && (
+                  <p className="mb-3 text-xs text-stone-600">
+                    이전에 저장한 표현의 날짜는 마지막 수정 날짜일 수 있어요.
+                  </p>
+                )}
+                {view === "list" ? (
+                  <div>{items.map((item) => row(item))}</div>
+                ) : (
+                  <div>
+                    {groups.map(([groupDate, entries]) => (
+                      <section key={groupDate} className="mb-5 last:mb-0">
+                        <h2 className="m-0">
+                          <button
+                            className="w-full border-0 bg-transparent px-2 py-2 text-left text-base font-semibold text-forest"
+                            aria-label={`${dateLabel(groupDate)} 표현 ${entries.length}개만 보기`}
+                            onClick={() => {
+                              setDate(groupDate);
+                              setView("list");
+                              select(null);
+                            }}
+                          >
+                            {dateLabel(groupDate)} · {entries.length}개
+                          </button>
+                        </h2>
+                        {entries.map((item) => row(item, true))}
+                      </section>
+                    ))}
+                  </div>
+                )}
               </aside>
               <article
                 id="detail"
