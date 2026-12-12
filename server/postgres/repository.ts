@@ -13,7 +13,7 @@ function pool() {
   }));
 }
 export const repository: ExpressionRepository = {
-  async list(query, kind, date) {
+  async list(query, kind, date, order) {
     const result = await pool().query<Expression>(
       `
       SELECT e.id,e.kind,e.term,e.meaning,
@@ -22,12 +22,14 @@ export const repository: ExpressionRepository = {
           FROM examples x WHERE x.expression_id=e.id),'[]') AS examples
       FROM expressions e
       WHERE ($2='' OR e.kind=$2) AND
-        ($3='' OR (e.created_at AT TIME ZONE 'Asia/Seoul')::date=$3::date) AND
+        ($3='' OR (e.created_at AT TIME ZONE 'Asia/Seoul')::date=NULLIF($3,'')::date) AND
         (strpos(lower(e.term),lower($1))>0 OR strpos(lower(e.meaning),lower($1))>0
         OR EXISTS (SELECT FROM examples x WHERE x.expression_id=e.id AND
           (strpos(lower(x.english),lower($1))>0 OR strpos(lower(x.situation),lower($1))>0)))
-      ORDER BY e.updated_at DESC,e.id`,
-      [query, kind, date],
+      ORDER BY
+        CASE WHEN $4='created' THEN e.created_at END DESC,
+        e.updated_at DESC,e.id`,
+      [query, kind, date, order],
     );
     return result.rows;
   },

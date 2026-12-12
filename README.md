@@ -4,6 +4,8 @@ Next.js App Router, React, strict TypeScript, Tailwind CSS 4와 PostgreSQL로 �
 
 추가한 날짜(한국 시간)를 선택해 해당 날짜의 표현을 볼 수 있습니다. `GET /api/dates`는 날짜별 건수를, `GET /api/expressions?date=YYYY-MM-DD`는 해당 날짜의 표현을 반환합니다. 두 API 모두 로그인 세션이 필요합니다.
 
+표현장에는 일반 목록과 날짜별 모아보기가 있습니다. 날짜별 보기에서는 검색·유형 필터 결과를 한국 시간의 추가 날짜별로 묶어 보여 줍니다. `GET /api/expressions?order=created`는 추가 시각이 최신인 순서로 반환하며, 기본 목록의 마지막 수정 시각순 정렬은 유지합니다.
+
 ## 로컬 실행
 
 Node.js 22.9 이상과 PostgreSQL을 준비합니다.
