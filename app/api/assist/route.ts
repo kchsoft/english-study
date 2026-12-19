@@ -3,6 +3,7 @@ import {
   AssistFailed,
   AssistUnavailable,
   generateExamples,
+  generateTranslations,
   generateSituations,
 } from "../../../server/llm";
 export const maxDuration = 60;
@@ -13,6 +14,17 @@ export async function POST(request: Request) {
     return Response.json({ error: "다시 로그인해 주세요." }, { status: 401 });
   try {
     const body = await request.json();
+    if (
+      [
+        body.term,
+        body.meaning,
+        ...(Array.isArray(body.sentences) ? body.sentences : []),
+      ].some((v) => typeof v === "string" && v.trim().length > 1000)
+    )
+      return Response.json(
+        { error: "AI 입력은 항목당 1,000자까지 가능해요." },
+        { status: 400 },
+      );
     const entry = {
       kind: text(body.kind),
       term: text(body.term),
@@ -27,8 +39,10 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     if (body.task === "examples")
+      return Response.json(await generateExamples(entry, sentences));
+    if (body.task === "translations" && sentences.length)
       return Response.json({
-        examples: await generateExamples(entry, sentences),
+        translations: await generateTranslations(entry, sentences),
       });
     if (body.task === "situations" && sentences.length)
       return Response.json({

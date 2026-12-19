@@ -56,6 +56,7 @@ function validate(value: unknown): ExpressionInput {
       const example = record(item);
       return {
         english: text(example.english),
+        translation: text(example.translation ?? "", false),
         situation: text(example.situation, false),
       };
     }),

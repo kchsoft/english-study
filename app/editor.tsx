@@ -19,12 +19,13 @@ export default function Editor({
   const [start] = useState(() => ({
     ...initial,
     examples: append
-      ? [...initial.examples, { english: "", situation: "" }]
+      ? [...initial.examples, { english: "", translation: "", situation: "" }]
       : initial.examples,
   }));
   const [draft, setDraft] = useState(start);
   const [busy, setBusy] = useState(false),
     [assisting, setAssisting] = useState(""),
+    [review, setReview] = useState(""),
     [assisted, setAssisted] = useState(false),
     [error, setError] = useState("");
   const change = <K extends keyof Draft>(name: K, value: Draft[K]) =>
@@ -40,37 +41,69 @@ export default function Editor({
   }, [append]);
   const written = draft.examples.filter((e) => e.english.trim());
   const unexplained = written.filter((e) => !e.situation.trim());
-  async function assist(task: "examples" | "situations") {
+  const untranslated = written.filter((e) => !e.translation.trim());
+  async function assist(task: "examples" | "situations" | "translations") {
     setAssisting(task);
     setError("");
-    const sentences = (task === "examples" ? written : unexplained).map(
-      (e) => e.english,
-    );
+    const sentences = (
+      task === "examples"
+        ? written
+        : task === "translations"
+          ? untranslated
+          : unexplained
+    )
+      .slice(0, 20)
+      .map((e) => e.english);
     try {
       const result = await request<{
+        term?: string;
+        meaning?: string;
         examples?: Example[];
+        translations?: string[];
         situations?: string[];
       }>("/api/assist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...draft, task, sentences }),
+        body: JSON.stringify({
+          kind: draft.kind,
+          term: draft.term,
+          meaning: draft.meaning,
+          task,
+          sentences,
+        }),
       });
       setAssisted(true);
+      if (result.examples)
+        setReview(
+          [
+            result.term &&
+              result.term !== draft.term.trim() &&
+              draft.term + " → " + result.term,
+            result.meaning &&
+              result.meaning !== draft.meaning.trim() &&
+              draft.meaning + " → " + result.meaning,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        );
       setDraft((current) => {
         if (result.examples)
           return {
             ...current,
+            term: result.term ?? current.term,
+            meaning: result.meaning ?? current.meaning,
             examples: [
               ...current.examples.filter((e) => e.english.trim()),
               ...result.examples,
             ],
           };
-        const queue = [...(result.situations ?? [])];
+        const field = task === "translations" ? "translation" : "situation";
+        const queue = [...(result.translations ?? result.situations ?? [])];
         return {
           ...current,
           examples: current.examples.map((e) =>
-            e.english.trim() && !e.situation.trim()
-              ? { ...e, situation: queue.shift() || "" }
+            queue.length && e.english.trim() && !e[field].trim()
+              ? { ...e, [field]: queue.shift() || "" }
               : e,
           ),
         };
@@ -158,6 +191,7 @@ export default function Editor({
               onChange={(e) => change("meaning", e.target.value)}
             />
           </label>
+          {review && <p role="status">AI 교정 내역 · {review}</p>}
           {draft.examples.map((item, i) => (
             <fieldset key={i}>
               <legend>예문 {i + 1}</legend>
@@ -169,6 +203,14 @@ export default function Editor({
                   ref={i === draft.examples.length - 1 ? newExample : undefined}
                   value={item.english}
                   onChange={(e) => example(i, "english", e.target.value)}
+                />
+              </label>
+              <label>
+                예문 해석 (선택)
+                <textarea
+                  maxLength={10000}
+                  value={item.translation}
+                  onChange={(e) => example(i, "translation", e.target.value)}
                 />
               </label>
               <label>
@@ -198,7 +240,7 @@ export default function Editor({
               onClick={() =>
                 change("examples", [
                   ...draft.examples,
-                  { english: "", situation: "" },
+                  { english: "", translation: "", situation: "" },
                 ])
               }
             >
@@ -211,8 +253,21 @@ export default function Editor({
               className="disabled:cursor-not-allowed disabled:opacity-50"
               onClick={() => assist("examples")}
             >
-              {assisting === "examples" ? "만드는 중…" : "✨ AI 예문 3개"}
+              {assisting === "examples"
+                ? "만드는 중…"
+                : "✨ AI 교정 및 예문 3개"}
             </button>
+            {untranslated.length > 0 && (
+              <button
+                type="button"
+                disabled={!draft.term.trim() || !draft.meaning.trim()}
+                onClick={() => assist("translations")}
+              >
+                {assisting === "translations"
+                  ? "번역 중…"
+                  : `✨ 빈 해석 채우기 (${Math.min(20, untranslated.length)})`}
+              </button>
+            )}
             {unexplained.length > 0 && (
               <button type="button" onClick={() => assist("situations")}>
                 {assisting === "situations"
