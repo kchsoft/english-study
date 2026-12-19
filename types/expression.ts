@@ -2,6 +2,7 @@ export const kinds = ["숙어", "단어", "문장"] as const;
 export type Kind = (typeof kinds)[number];
 export interface Example {
   english: string;
+  translation: string;
   situation: string;
 }
 export interface ExpressionInput {

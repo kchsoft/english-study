@@ -692,7 +692,8 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                             <p className="font-serif text-[22px] leading-snug">
                               {e.english}
                             </p>
-                            <small>{e.situation}</small>
+                            {e.translation && <p>{e.translation}</p>}
+                            {e.situation && <small>{e.situation}</small>}
                           </div>
                           <Sound text={e.english} />
                         </div>
@@ -727,6 +728,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                   {shown ? (
                     <>
                       <p className="my-4 font-serif text-3xl">{card.english}</p>
+                      {card.translation && <p className="mb-4">{card.translation}</p>}
                       <Sound text={card.english} />
                       <footer>
                         <button

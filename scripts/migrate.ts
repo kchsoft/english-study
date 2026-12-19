@@ -9,7 +9,11 @@ try {
   await client.query(
     "CREATE TABLE IF NOT EXISTS phrasebook_migrations (name text PRIMARY KEY)",
   );
-  for (const name of ["001_phrasebook.sql", "002_created_at.sql"]) {
+  for (const name of [
+    "001_phrasebook.sql",
+    "002_created_at.sql",
+    "003_example_translation.sql",
+  ]) {
     const applied = await client.query(
       "SELECT 1 FROM phrasebook_migrations WHERE name=$1",
       [name],

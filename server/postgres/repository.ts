@@ -18,14 +18,14 @@ export const repository: ExpressionRepository = {
       `
       SELECT e.id,e.kind,e.term,e.meaning,
         to_char(e.created_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS "createdAt",
-        COALESCE((SELECT json_agg(json_build_object('english',x.english,'situation',x.situation) ORDER BY position)
+        COALESCE((SELECT json_agg(json_build_object('english',x.english,'translation',x.translation,'situation',x.situation) ORDER BY position)
           FROM examples x WHERE x.expression_id=e.id),'[]') AS examples
       FROM expressions e
       WHERE ($2='' OR e.kind=$2) AND
         ($3='' OR (e.created_at AT TIME ZONE 'Asia/Seoul')::date=NULLIF($3,'')::date) AND
         (strpos(lower(e.term),lower($1))>0 OR strpos(lower(e.meaning),lower($1))>0
         OR EXISTS (SELECT FROM examples x WHERE x.expression_id=e.id AND
-          (strpos(lower(x.english),lower($1))>0 OR strpos(lower(x.situation),lower($1))>0)))
+          (strpos(lower(x.english),lower($1))>0 OR strpos(lower(x.translation),lower($1))>0 OR strpos(lower(x.situation),lower($1))>0)))
       ORDER BY
         CASE WHEN $4='created' THEN e.created_at END DESC,
         e.updated_at DESC,e.id`,
@@ -53,7 +53,7 @@ export const repository: ExpressionRepository = {
          AND ($3='' OR e.created_at < (NULLIF($3,'')::date::timestamp AT TIME ZONE 'Asia/Seoul'))
          AND (strpos(lower(e.term),lower($1))>0 OR strpos(lower(e.meaning),lower($1))>0
            OR EXISTS (SELECT FROM examples x WHERE x.expression_id=e.id AND
-             (strpos(lower(x.english),lower($1))>0 OR strpos(lower(x.situation),lower($1))>0)))
+             (strpos(lower(x.english),lower($1))>0 OR strpos(lower(x.translation),lower($1))>0 OR strpos(lower(x.situation),lower($1))>0)))
        GROUP BY (e.created_at AT TIME ZONE 'Asia/Seoul')::date
        ORDER BY date DESC
        LIMIT $4`,
@@ -65,14 +65,14 @@ export const repository: ExpressionRepository = {
     const result = await pool().query<Expression>(
       `SELECT e.id,e.kind,e.term,e.meaning,
         to_char(e.created_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS "createdAt",
-        COALESCE((SELECT json_agg(json_build_object('english',x.english,'situation',x.situation) ORDER BY position)
+        COALESCE((SELECT json_agg(json_build_object('english',x.english,'translation',x.translation,'situation',x.situation) ORDER BY position)
           FROM examples x WHERE x.expression_id=e.id),'[]') AS examples
        FROM expressions e
        WHERE (e.created_at AT TIME ZONE 'Asia/Seoul')::date = ANY($1::date[])
          AND ($3='' OR e.kind=$3)
          AND (strpos(lower(e.term),lower($2))>0 OR strpos(lower(e.meaning),lower($2))>0
            OR EXISTS (SELECT FROM examples x WHERE x.expression_id=e.id AND
-             (strpos(lower(x.english),lower($2))>0 OR strpos(lower(x.situation),lower($2))>0)))
+             (strpos(lower(x.english),lower($2))>0 OR strpos(lower(x.translation),lower($2))>0 OR strpos(lower(x.situation),lower($2))>0)))
        ORDER BY e.created_at DESC,e.id`,
       [page.map((day) => day.date), query, kind],
     );
@@ -106,8 +106,8 @@ export const repository: ExpressionRepository = {
         id = result.rows[0].id;
         await client.query("DELETE FROM examples WHERE expression_id=$1", [id]);
         await client.query(
-          `INSERT INTO examples(expression_id,position,english,situation)
-          SELECT $1,ordinality,entry->>'english',entry->>'situation'
+          `INSERT INTO examples(expression_id,position,english,translation,situation)
+          SELECT $1,ordinality,entry->>'english',entry->>'translation',entry->>'situation'
           FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS x(entry,ordinality)`,
           [id, JSON.stringify(examples)],
         );
