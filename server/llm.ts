@@ -1,4 +1,5 @@
 import "server-only";
+import { describeNvidiaError } from "./nvidia-error";
 import type { Example } from "../types/expression";
 export class AssistUnavailable extends Error {}
 export class AssistFailed extends Error {}
@@ -35,7 +36,7 @@ async function complete(prompt: string): Promise<Record<string, unknown>> {
       signal: AbortSignal.timeout(45000),
     },
   );
-  if (!response.ok) throw new AssistFailed("NVIDIA " + response.status);
+  if (!response.ok) throw new AssistFailed(await describeNvidiaError(response));
   const content: unknown = (await response.json()).choices?.[0]?.message
     ?.content;
   const json =

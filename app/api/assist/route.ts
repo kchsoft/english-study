@@ -57,7 +57,13 @@ export async function POST(request: Request) {
       );
     console.error(
       "Assist request failed",
-      error instanceof Error ? error.name + ": " + error.message : "unknown",
+      error instanceof AssistFailed
+        ? error.message
+        : error instanceof SyntaxError
+          ? "Invalid JSON"
+          : error instanceof Error && error.name === "TimeoutError"
+            ? "TimeoutError"
+            : "Unexpected assist failure",
     );
     return Response.json(
       {
