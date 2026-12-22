@@ -17,3 +17,8 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION phrasebook_private.submit_card(jsonb) FROM PUBLIC, anon, authenticated;
+
+-- Dedicated project. Only privileged roles should access the outbound queue.
+REVOKE ALL ON SCHEMA net FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL TABLES IN SCHEMA net FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA net FROM PUBLIC, anon, authenticated;
