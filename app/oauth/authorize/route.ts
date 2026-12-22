@@ -23,7 +23,8 @@ function page(client: string, login = false) {
 ${login ? '<p role="alert">로그인이 필요합니다. 아래에서 로그인한 뒤 이 창으로 돌아와 다시 허용해 주세요.</p>' : ""}
 <p><a href="/" target="_blank" rel="noopener noreferrer">영어 스터디 로그인 ↗</a></p>
 <form method="post"><button name="choice" value="deny">취소</button> <button name="choice" value="allow">카드 추가 허용</button></form></main></html>`,
-    { headers },
+    // Form POST needs a non-null Origin. Keep the OAuth query out of Referer.
+    { headers: { ...headers, "Referrer-Policy": "strict-origin" } },
   );
 }
 export function GET(req: Request) {
