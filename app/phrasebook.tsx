@@ -15,6 +15,8 @@ import type {
 const base = "/api/expressions";
 const blank: Draft = { kind: "숙어", term: "", meaning: "", examples: [] };
 const sessionSize = 10;
+const tabKey = "phrasebook:lastTab";
+type Tab = "expressions" | "practice" | "personal";
 function dateLabel(date: string) {
   const [year, month, day] = date.split("-");
   return `${year}년 ${Number(month)}월 ${Number(day)}일`;
@@ -69,6 +71,15 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     [round, setRound] = useState(0),
     [shown, reveal] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  useLayoutEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(tabKey);
+      if (saved === "personal") setPersonal(true);
+      if (saved === "practice") setPractice(true);
+    } catch {
+      // Keep the default tab when browser storage is unavailable.
+    }
+  }, []);
   useLayoutEffect(() => {
     if (!detailOpen && listScroll.current !== null) {
       window.scrollTo(0, listScroll.current);
@@ -313,7 +324,17 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     setRound(0);
     reveal(false);
   }
-  function switchTab(next: boolean) {
+  function switchTab(tab: Tab) {
+    try {
+      window.localStorage.setItem(tabKey, tab);
+    } catch {
+      // Navigation still works when storage is blocked or full.
+    }
+    if (tab === "personal") {
+      setPersonal(true);
+      return;
+    }
+    const next = tab === "practice";
     setPersonal(false);
     setDetailOpen(false);
     if (next !== practice) {
@@ -335,17 +356,20 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
           >
             <button
               aria-pressed={!personal && !practice}
-              onClick={() => switchTab(false)}
+              onClick={() => switchTab("expressions")}
             >
               표현장
             </button>
             <button
               aria-pressed={!personal && practice}
-              onClick={() => switchTab(true)}
+              onClick={() => switchTab("practice")}
             >
               회화 연습
             </button>
-            <button aria-pressed={personal} onClick={() => setPersonal(true)}>
+            <button
+              aria-pressed={personal}
+              onClick={() => switchTab("personal")}
+            >
               나만의 회화
             </button>
           </nav>
@@ -767,7 +791,9 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                       : "연습할 예문을 추가해 주세요."}
                   </h2>
                   <footer className="justify-center">
-                    <button onClick={() => switchTab(false)}>표현장으로</button>
+                    <button onClick={() => switchTab("expressions")}>
+                      표현장으로
+                    </button>
                     {queue.length > 0 && (
                       <button
                         className="border-forest bg-forest text-white"
