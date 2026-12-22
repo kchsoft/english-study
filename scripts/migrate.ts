@@ -16,6 +16,7 @@ try {
     "004_conversations.sql",
     "005_chatgpt.sql",
     "006_conversation_drafts.sql",
+    "007_mcp.sql",
   ]) {
     const applied = await client.query(
       "SELECT 1 FROM phrasebook_migrations WHERE name=$1",

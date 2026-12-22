@@ -5,7 +5,7 @@ import pg from "pg";
 import type { Expression, HistoryPage } from "../../types/expression";
 import type { ExpressionRepository } from "../application/phrasebook";
 const cache = globalThis as typeof globalThis & { phrasebookPool?: pg.Pool };
-function pool() {
+export function pool() {
   if (!process.env.DATABASE_URL) throw Error("Missing DATABASE_URL");
   return (cache.phrasebookPool ??= new pg.Pool({
     connectionString: process.env.DATABASE_URL,

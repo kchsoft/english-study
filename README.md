@@ -51,3 +51,15 @@ select phrasebook_private.submit_card(
 ```
 
 POST /api/chatgpt/conversations는 2분간 유효한 일회용 Bearer 토큰으로 지정된 카드만 저장합니다. 요청 본문은 무시합니다. 실패한 요청의 만료된 데이터는 다음 발급 시 정리합니다. 사용자 동의는 대화 단계에서 확인하며 서버는 발급 권한과 토큰을 검사합니다.
+
+## ChatGPT MCP로 회화 카드 추가
+
+운영 주소는 https://english-study3.vercel.app/api/mcp 입니다. 직접 연결은 기존 submit_card 경로와 독립적입니다. 007 마이그레이션 후 기존 OWNER_KEY와 DATABASE_URL을 사용합니다. 다른 도메인에 배포하려면 server/mcp-auth.ts의 issuer를 먼저 변경하세요.
+
+1. 영어 스터디에 로그인한 브라우저에서 ChatGPT 플러그인 → + → Add custom MCP server를 선택합니다.
+2. 위 주소와 OAuth를 선택합니다. 클라이언트 등록은 CIMD, 공개 클라이언트(none), PKCE S256입니다. 수동 키 입력은 없습니다.
+3. 로그인한 영어 스터디에서 카드 추가를 허용하세요. 도구 목록에서 create_conversation을 확인하고 개인용으로 설치합니다.
+4. 대화에서 한국어, 영어, 표현과 뜻을 먼저 확인하고 카드마다 저장을 승인합니다. 내용이 바뀌면 다시 확인합니다. 승인 여부는 대화에서 확인하며 서버는 OAuth 권한과 입력을 검사합니다.
+5. 인증 코드는 5분, 액세스 토큰은 1시간, 연결은 최대 30일입니다. 연결을 모두 해제하려면 DB 소유자가 DELETE FROM phrasebook_private.mcp_grants 를 실행합니다.
+
+테스트 명령은 node --conditions=react-server --import tsx --test tests/mcp.test.mjs 입니다.
