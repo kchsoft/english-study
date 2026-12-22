@@ -3,6 +3,7 @@ import {
   AssistFailed,
   AssistUnavailable,
   generateExamples,
+  generateConversation,
   generateTranslations,
   generateSituations,
 } from "../../../server/llm";
@@ -14,6 +15,15 @@ export async function POST(request: Request) {
     return Response.json({ error: "다시 로그인해 주세요." }, { status: 401 });
   try {
     const body = await request.json();
+    if (body?.task === "conversation") {
+      const korean = text(body.korean);
+      if (!korean || body.korean.trim().length > 1000)
+        return Response.json(
+          { error: "한국어를 1~1,000자로 입력해 주세요." },
+          { status: 400 },
+        );
+      return Response.json(await generateConversation(korean));
+    }
     if (
       [
         body.term,

@@ -1,4 +1,5 @@
 import "server-only";
+import { conversation } from "./application/conversation";
 import { describeNvidiaError } from "./nvidia-error";
 import type { Example } from "../types/expression";
 export class AssistUnavailable extends Error {}
@@ -104,4 +105,17 @@ Return {"situations":["...", ...]} with exactly ${sentences.length} items in the
     : [];
   if (situations.length !== sentences.length) throw new AssistFailed("Count");
   return situations;
+}
+
+
+export async function generateConversation(korean: string) {
+  const result = await complete(`Translate the learner's Korean into easy, polite, natural spoken American English suitable for a colleague. Preserve intent, nuance, uncertainty, names and facts. Prefer idiomatic rephrasing over literal wording. Do not answer questions or add facts. Use everyday words and contractions. Allow longer connected sentences when they flow naturally. Avoid run-ons and overly formal language. Split only where helpful and never omit details.
+Return {"english":"...","phrases":[{"phrase":"...","meaning":"..."}]}.
+Choose 2–5 distinct useful words, idioms or reusable chunks (one for very short input). Copy each phrase EXACTLY as a continuous span of the English translation, including inflections, without placeholders. Explain each meaning briefly in Korean in context. Prefer non-overlapping spans.
+Learner data: ${JSON.stringify({ korean })}`);
+  try {
+    return conversation({ ...result, korean });
+  } catch {
+    throw new AssistFailed("Invalid conversation card");
+  }
 }

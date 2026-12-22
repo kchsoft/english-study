@@ -1,4 +1,5 @@
 import "server-only";
+import type { Conversation, SavedConversation } from "../../types/conversation";
 import pg from "pg";
 import type { Expression, HistoryPage } from "../../types/expression";
 import type { ExpressionRepository } from "../application/phrasebook";
@@ -125,6 +126,32 @@ export const repository: ExpressionRepository = {
     return (
       await pool().query<{ id: string }>(
         "DELETE FROM expressions WHERE id=$1 RETURNING id",
+        [id],
+      )
+    ).rows[0];
+  },
+};
+
+export const conversations = {
+  async list() {
+    return (
+      await pool().query<SavedConversation>(
+        "SELECT id, korean, english, phrases FROM public.conversation_cards ORDER BY created_at DESC, id",
+      )
+    ).rows;
+  },
+  async save(card: Conversation) {
+    return (
+      await pool().query<SavedConversation>(
+        "INSERT INTO public.conversation_cards (korean, english, phrases) VALUES ($1,$2,$3) RETURNING id, korean, english, phrases",
+        [card.korean, card.english, JSON.stringify(card.phrases)],
+      )
+    ).rows[0];
+  },
+  async remove(id: string) {
+    return (
+      await pool().query(
+        "DELETE FROM public.conversation_cards WHERE id=$1 RETURNING id",
         [id],
       )
     ).rows[0];

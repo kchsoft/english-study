@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Conversations from "./conversations";
+import Sound from "./sound";
 import Editor from "./editor";
 import { request } from "./request";
 import type {
@@ -35,28 +37,11 @@ function deal(pool: Example[]) {
   }
   return deck.slice(0, sessionSize);
 }
-function Sound({ text }: { text: string }) {
-  return (
-    <button
-      aria-label={text + " 발음 듣기"}
-      className="size-11 shrink-0 rounded-full p-0"
-      onClick={() => {
-        if (!window.speechSynthesis)
-          return alert("이 브라우저는 발음 재생을 지원하지 않아요.");
-        speechSynthesis.cancel();
-        const voice = new SpeechSynthesisUtterance(text);
-        voice.lang = "en-US";
-        speechSynthesis.speak(voice);
-      }}
-    >
-      🔊
-    </button>
-  );
-}
 export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
   const listScroll = useRef<number | null>(null);
   const historyEnd = useRef<HTMLDivElement>(null);
   const historyPending = useRef(false);
+  const [personal, setPersonal] = useState(false);
   const [login, setLogin] = useState(signedIn),
     [error, setError] = useState(""),
     [items, setItems] = useState<Expression[]>([]),
@@ -329,6 +314,7 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
     reveal(false);
   }
   function switchTab(next: boolean) {
+    setPersonal(false);
     setDetailOpen(false);
     if (next !== practice) {
       setLoading(true);
@@ -345,13 +331,22 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
         {login && (
           <nav
             aria-label="주 메뉴"
-            className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-2 border-t border-stone-200 bg-paper px-3 pt-1 pb-[max(.25rem,env(safe-area-inset-bottom))] text-forest md:static md:flex md:border-0 md:bg-transparent md:p-0 md:text-white max-md:[&_button]:rounded-none max-md:[&_button]:py-2 max-md:[&_button[aria-pressed=true]]:border-t-2 max-md:[&_button[aria-pressed=true]]:border-forest max-md:[&_button[aria-pressed=true]]:font-bold"
+            className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-3 max-md:text-sm max-md:[&_button]:px-1 border-t border-stone-200 bg-paper px-3 pt-1 pb-[max(.25rem,env(safe-area-inset-bottom))] text-forest md:static md:flex md:border-0 md:bg-transparent md:p-0 md:text-white max-md:[&_button]:rounded-none max-md:[&_button]:py-2 max-md:[&_button[aria-pressed=true]]:border-t-2 max-md:[&_button[aria-pressed=true]]:border-forest max-md:[&_button[aria-pressed=true]]:font-bold"
           >
-            <button aria-pressed={!practice} onClick={() => switchTab(false)}>
+            <button
+              aria-pressed={!personal && !practice}
+              onClick={() => switchTab(false)}
+            >
               표현장
             </button>
-            <button aria-pressed={practice} onClick={() => switchTab(true)}>
+            <button
+              aria-pressed={!personal && practice}
+              onClick={() => switchTab(true)}
+            >
               회화 연습
+            </button>
+            <button aria-pressed={personal} onClick={() => setPersonal(true)}>
+              나만의 회화
             </button>
           </nav>
         )}
@@ -392,6 +387,8 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
             {error && <p role="alert">{error}</p>}
           </form>
         </main>
+      ) : personal ? (
+        <Conversations />
       ) : (
         <main className="mx-auto max-w-[1180px] px-4 pt-5 pb-24 md:px-7 md:py-10">
           <div className="flex items-center justify-between gap-3">
@@ -728,7 +725,9 @@ export default function Phrasebook({ signedIn }: { signedIn: boolean }) {
                   {shown ? (
                     <>
                       <p className="my-4 font-serif text-3xl">{card.english}</p>
-                      {card.translation && <p className="mb-4">{card.translation}</p>}
+                      {card.translation && (
+                        <p className="mb-4">{card.translation}</p>
+                      )}
                       <Sound text={card.english} />
                       <footer>
                         <button
