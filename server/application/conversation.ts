@@ -36,3 +36,27 @@ export function conversation(
   });
   return { korean, english, phrases };
 }
+
+// Only owner-authenticated forms can save incomplete or paraphrased entries.
+export function manualCard(
+  input: Partial<Record<keyof Conversation, unknown>>,
+): Conversation {
+  const korean = checked(input?.korean, 1000);
+  const english = input.english ?? "";
+  const rows = input.phrases ?? [];
+  if (
+    typeof english !== "string" ||
+    english.length > 4000 ||
+    !Array.isArray(rows) ||
+    rows.length > 5
+  )
+    throw new InvalidInput();
+  const phrases = rows.map((row) => {
+    const phrase = checked(row?.phrase, 180);
+    const meaning = row.meaning ?? "";
+    if (typeof meaning !== "string" || meaning.length > 300)
+      throw new InvalidInput();
+    return { phrase, meaning: meaning.trim() };
+  });
+  return { korean, english: english.trim(), phrases };
+}

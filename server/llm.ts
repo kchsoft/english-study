@@ -1,3 +1,4 @@
+import type { Conversation } from "../types/conversation";
 import "server-only";
 import { conversation } from "./application/conversation";
 import { describeNvidiaError } from "./nvidia-error";
@@ -107,14 +108,42 @@ Return {"situations":["...", ...]} with exactly ${sentences.length} items in the
   return situations;
 }
 
-
-export async function generateConversation(korean: string) {
-  const result = await complete(`Translate the learner's Korean into easy, polite, natural spoken American English suitable for a colleague. Preserve intent, nuance, uncertainty, names and facts. Prefer idiomatic rephrasing over literal wording. Do not answer questions or add facts. Use everyday words and contractions. Allow longer connected sentences when they flow naturally. Avoid run-ons and overly formal language. Split only where helpful and never omit details.
+export async function generateConversation(draft: Conversation) {
+  const { korean, english, phrases } = draft;
+  const missing = phrases.filter((p) => !p.meaning).map((p) => p.phrase);
+  const result =
+    await complete(`Translate the learner's Korean into easy, polite, natural spoken American English suitable for a colleague. Preserve intent, nuance, uncertainty, names and facts. Prefer idiomatic rephrasing over literal wording. Do not answer questions or add facts. Use everyday words and contractions. Allow longer connected sentences when they flow naturally. Avoid run-ons and overly formal language. Split only where helpful and never omit details.
 Return {"english":"...","phrases":[{"phrase":"...","meaning":"..."}]}.
 Choose 2–5 distinct useful words, idioms or reusable chunks (one for very short input). Copy each phrase EXACTLY as a continuous span of the English translation, including inflections, without placeholders. Explain each meaning briefly in Korean in context. Prefer non-overlapping spans.
-Learner data: ${JSON.stringify({ korean })}`);
+If english is supplied, use that exact sentence unchanged for extraction. Also return "meanings" as a separate array of Korean strings for the supplied missing terms in order (even terms outside the text). Return [] when none are missing.
+Learner data: ${JSON.stringify({ korean, english, missing })}`);
   try {
-    return conversation({ ...result, korean });
+    const generated = conversation({
+      ...result,
+      korean,
+      english: english || result.english,
+    });
+    const definitions = result.meanings;
+    let index = 0;
+    const combined = phrases.map((p) => {
+      if (p.meaning) return p;
+      const meaning = Array.isArray(definitions)
+        ? line(definitions[index++])
+        : "";
+      if (!meaning || meaning.length > 300 || !/[가-힣]/.test(meaning))
+        throw new AssistFailed("Missing definition");
+      return { ...p, meaning };
+    });
+    for (const item of generated.phrases) {
+      if (
+        combined.length < 5 &&
+        !combined.some(
+          (p) => p.phrase.toLowerCase() === item.phrase.toLowerCase(),
+        )
+      )
+        combined.push(item);
+    }
+    return { ...generated, phrases: combined };
   } catch {
     throw new AssistFailed("Invalid conversation card");
   }

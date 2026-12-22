@@ -149,6 +149,12 @@ export const conversations = {
       )
     ).rows[0];
   },
+  async update(id: string, card: Conversation) {
+    return (await pool().query<SavedConversation>(
+      "UPDATE public.conversation_cards SET korean=$2, english=$3, phrases=$4 WHERE id=$1 RETURNING id, korean, english, phrases",
+      [id, card.korean, card.english, JSON.stringify(card.phrases)],
+    )).rows[0];
+  },
   async remove(id: string) {
     return (
       await pool().query(

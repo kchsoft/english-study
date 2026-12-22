@@ -1,3 +1,5 @@
+import { manualCard } from "../../../server/application/conversation";
+import { InvalidInput } from "../../../server/application/phrasebook";
 import { authorized } from "../../../server/auth";
 import {
   AssistFailed,
@@ -16,13 +18,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     if (body?.task === "conversation") {
-      const korean = text(body.korean);
-      if (!korean || body.korean.trim().length > 1000)
-        return Response.json(
-          { error: "한국어를 1~1,000자로 입력해 주세요." },
-          { status: 400 },
-        );
-      return Response.json(await generateConversation(korean));
+      return Response.json(await generateConversation(manualCard(body)));
     }
     if (
       [
@@ -60,6 +56,11 @@ export async function POST(request: Request) {
       });
     return Response.json({ error: "잘못된 요청입니다." }, { status: 400 });
   } catch (error) {
+    if (error instanceof InvalidInput)
+      return Response.json(
+        { error: "한국어와 단어 입력을 확인해 주세요." },
+        { status: 400 },
+      );
     if (error instanceof AssistUnavailable)
       return Response.json(
         { error: "NVIDIA_API_KEY를 설정해 주세요." },
