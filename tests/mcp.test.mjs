@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import {
   validRequest,
   clientId,
+  siteClient,
   callback,
   resource,
   canSave,
 } from "../server/mcp-auth.ts";
 import { handleMcp } from "../server/mcp.ts";
-test("OAuth is limited to ChatGPT, S256 and the production resource", async () => {
+test("OAuth is limited to registered clients, S256 and the production resource", async () => {
   const p = new URLSearchParams({
     client_id: clientId,
     redirect_uri: callback,
@@ -30,6 +31,12 @@ test("OAuth is limited to ChatGPT, S256 and the production resource", async () =
     invalid.set(key, value);
     assert(!validRequest(invalid));
   }
+  p.set("client_id", siteClient);
+  assert(!validRequest(p));
+  p.set("redirect_uri", siteClient + "/connected");
+  assert(validRequest(p));
+  p.set("client_id", clientId);
+  assert(!validRequest(p));
   assert.equal(await canSave(null), false);
 });
 test("MCP exposes only card creation and validates the exact approved content", async () => {
