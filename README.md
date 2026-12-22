@@ -34,3 +34,20 @@ Node.js 22.9 이상과 PostgreSQL을 준비합니다.
 `ui-preview.html`은 브라우저에 데이터를 저장하는 초기 디자인 시안입니다. 실제 앱은 PostgreSQL에 저장합니다.
 
 타입 검사는 `npm run typecheck`, 배포 빌드는 `npm run build`로 실행합니다.
+
+
+## ChatGPT에서 나만의 회화 저장
+
+Supabase 환경에서 005 마이그레이션 후 db/chatgpt_supabase.sql을 한 번 적용합니다. 서버는 DB 소유자 연결을 사용합니다. 별도 배포에서는 먼저 SQL의 대상 주소를 본인의 고정 운영 도메인으로 변경합니다.
+
+1. 한국어 원문, 쉬운 영어 번역, 본문에 있는 표현과 뜻을 사용자에게 보여 주고 매번 해당 카드의 저장 허락을 받습니다. 수정하면 다시 확인합니다.
+2. 승인 후 연결된 Supabase에서 관리자 권한으로 아래 형태의 함수를 한 번 호출합니다. 사용자 입력은 SQL과 분리하여 JSON으로 안전하게 인코딩합니다.
+3. 반환된 요청 번호로 net._http_response를 확인합니다. 201 응답의 id로 저장 결과를 확인한 뒤에만 성공을 알립니다. 응답 대기 중에는 재등록하지 않습니다.
+
+```sql
+select phrasebook_private.submit_card(
+  '{"korean":"잠깐 시간 괜찮으세요?","english":"Do you have a minute?","phrases":[{"phrase":"have a minute","meaning":"잠깐 시간이 있다"}]}'::jsonb
+);
+```
+
+POST /api/chatgpt/conversations는 2분간 유효한 일회용 Bearer 토큰으로 지정된 카드만 저장합니다. 요청 본문은 무시합니다. 실패한 요청의 만료된 데이터는 다음 발급 시 정리합니다. 사용자 동의는 대화 단계에서 확인하며 서버는 발급 권한과 토큰을 검사합니다.

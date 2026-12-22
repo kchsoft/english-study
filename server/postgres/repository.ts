@@ -1,4 +1,5 @@
 import "server-only";
+import { conversation } from "../application/conversation";
 import type { Conversation, SavedConversation } from "../../types/conversation";
 import pg from "pg";
 import type { Expression, HistoryPage } from "../../types/expression";
@@ -157,3 +158,31 @@ export const conversations = {
     ).rows[0];
   },
 };
+
+// The HTTP caller can only redeem the exact card authorized by the account owner.
+export async function redeemCard(ticket: string) {
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      "DELETE FROM phrasebook_private.card_tickets WHERE digest=sha256(convert_to($1::text,'UTF8')) AND expires_at > clock_timestamp() RETURNING payload",
+      [ticket],
+    );
+    if (!rows.length) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    const card = conversation(rows[0].payload);
+    const result = await client.query<{ id: string }>(
+      "INSERT INTO public.conversation_cards (korean,english,phrases) VALUES ($1,$2,$3) RETURNING id",
+      [card.korean, card.english, JSON.stringify(card.phrases)],
+    );
+    await client.query("COMMIT");
+    return result.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
