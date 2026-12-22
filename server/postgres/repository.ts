@@ -1,6 +1,10 @@
 import "server-only";
 import { conversation } from "../application/conversation";
-import type { Conversation, SavedConversation } from "../../types/conversation";
+import type {
+  Conversation,
+  ConversationPage,
+  SavedConversation,
+} from "../../types/conversation";
 import pg from "pg";
 import type { Expression, HistoryPage } from "../../types/expression";
 import type { ExpressionRepository } from "../application/phrasebook";
@@ -134,6 +138,34 @@ export const repository: ExpressionRepository = {
 };
 
 export const conversations = {
+  async page(after?: { date: string; id: string }): Promise<ConversationPage> {
+    const limit = 20;
+    // Preserve PostgreSQL microseconds across page boundaries, including ties.
+    const { rows } = await pool().query<
+      SavedConversation & { stamp: string; total?: number }
+    >(
+      `SELECT id, korean, english, phrases,
+        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS stamp
+        ${after ? "" : ", (SELECT count(*)::int FROM public.conversation_cards) AS total"}
+       FROM public.conversation_cards
+       ${after ? "WHERE created_at < $2 OR (created_at = $2 AND id > $3)" : ""}
+       ORDER BY created_at DESC, id ASC LIMIT $1`,
+      after ? [limit + 1, after.date, after.id] : [limit + 1],
+    );
+    const last = rows[limit - 1];
+    return {
+      items: rows
+        .slice(0, limit)
+        .map(({ id, korean, english, phrases }) => ({
+          id,
+          korean,
+          english,
+          phrases,
+        })),
+      next: rows.length > limit ? last.stamp + "|" + last.id : null,
+      total: after ? undefined : (rows[0]?.total ?? 0),
+    };
+  },
   async list() {
     return (
       await pool().query<SavedConversation>(
@@ -150,10 +182,12 @@ export const conversations = {
     ).rows[0];
   },
   async update(id: string, card: Conversation) {
-    return (await pool().query<SavedConversation>(
-      "UPDATE public.conversation_cards SET korean=$2, english=$3, phrases=$4 WHERE id=$1 RETURNING id, korean, english, phrases",
-      [id, card.korean, card.english, JSON.stringify(card.phrases)],
-    )).rows[0];
+    return (
+      await pool().query<SavedConversation>(
+        "UPDATE public.conversation_cards SET korean=$2, english=$3, phrases=$4 WHERE id=$1 RETURNING id, korean, english, phrases",
+        [id, card.korean, card.english, JSON.stringify(card.phrases)],
+      )
+    ).rows[0];
   },
   async remove(id: string) {
     return (

@@ -78,12 +78,23 @@ export default function ConversationForm({
   }
   return (
     <form
-      className="rounded-2xl border border-stone-200 bg-paper p-4 sm:p-6"
+      className="relative rounded-2xl border border-stone-200 bg-paper p-4 sm:p-6"
       onSubmit={(e) => {
         e.preventDefault();
         void submit("save");
       }}
     >
+      {cancel && (
+        <button
+          type="button"
+          aria-label="작성 창 닫기"
+          disabled={!!busy}
+          onClick={cancel}
+          className="absolute right-2 top-1.5 size-11 border-0 bg-transparent p-0 text-2xl text-stone-600 sm:right-4 sm:top-3"
+        >
+          ×
+        </button>
+      )}
       <fieldset
         disabled={!!busy}
         className="m-0 min-w-0 space-y-4 border-0 p-0"
