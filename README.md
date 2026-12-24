@@ -16,6 +16,8 @@ Node.js 22.9 이상과 PostgreSQL을 준비합니다.
 2. `.env.example`을 `.env.local`로 복사합니다. `DATABASE_URL`에는 대상 PostgreSQL 연결 문자열을 설정합니다. Supabase를 사용하면 프로젝트의 Connect 메뉴에서 제공하는 PostgreSQL 연결 문자열과 연결 보안 설정을 사용합니다.
 3. 원하는 개인 접속 키를 `OWNER_KEY`에 저장합니다. 이 값은 앱 로그인에도 사용합니다.
 4. (선택) AI 예문 생성을 쓰려면 `NVIDIA_API_KEY`를 설정합니다. 모델은 `NVIDIA_MODEL`로 바꿀 수 있으며 기본값은 `nvidia/nemotron-3-ultra-550b-a55b`입니다. 키는 서버에서만 사용하며 브라우저로 보내지 않습니다.
+
+   기본 모델이 HTTP 404, 502, 503, 504를 반환하면 같은 NVIDIA API 키로 `nvidia/nemotron-3.5-lightning-30b-a3b`에 한 번 더 요청합니다. 두 호출은 45초 제한을 공유합니다. `NVIDIA_FALLBACK_MODEL`로 대체 모델을 바꾸거나 `off`로 비활성화할 수 있습니다. 운영 로그에서 `nvidia.complete` 이벤트의 `callId`가 같은 두 시도의 `attempt`, `status`, `elapsedMs`를 비교할 수 있습니다.
 5. `npm run migrate`로 테이블을 생성하고 `npm run dev`로 앱을 시작합니다.
 6. 브라우저에서 http://localhost:3000 을 열고 접속 키를 입력합니다.
 

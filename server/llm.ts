@@ -10,18 +10,53 @@ interface Entry {
   term: string;
   meaning: string;
 }
+class NvidiaHttpError extends AssistFailed {
+  readonly status: number;
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.status = status;
+  }
+}
+
 async function complete(task: string, prompt: string): Promise<Record<string, unknown>> {
   const key = process.env.NVIDIA_API_KEY;
   if (!key) throw new AssistUnavailable();
+  const primary = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b";
+  const fallback = (process.env.NVIDIA_FALLBACK_MODEL ?? "nvidia/nemotron-3.5-lightning-30b-a3b").trim();
+  // One deadline for both requests, leaving time for the route to finish.
+  const signal = AbortSignal.timeout(45_000);
+  const callId = crypto.randomUUID();
+  try {
+    return await requestCompletion(task, prompt, key, primary, signal, callId);
+  } catch (error) {
+    if (
+      !(error instanceof NvidiaHttpError) ||
+      ![404, 502, 503, 504].includes(error.status) ||
+      !fallback || fallback === "off" || fallback === primary.trim() ||
+      signal.aborted
+    ) throw error;
+    return requestCompletion(task, prompt, key, fallback, signal, callId, error.status);
+  }
+}
+
+async function requestCompletion(
+  task: string,
+  prompt: string,
+  key: string,
+  model: string,
+  signal: AbortSignal,
+  callId: string,
+  fallbackFromStatus?: number,
+): Promise<Record<string, unknown>> {
   const endpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
-  const model = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b";
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
   const meta: Record<string, unknown> = {
-    event: "nvidia.complete", task, endpoint,
+    event: "nvidia.complete", task, endpoint, callId,
+    attempt: fallbackFromStatus ? "fallback" : "primary", fallbackFromStatus,
     model: /^[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(model) && model.length <= 120
       ? model : "invalid_config",
-    modelSource: process.env.NVIDIA_MODEL ? "env" : "default",
+    modelSource: (fallbackFromStatus ? process.env.NVIDIA_FALLBACK_MODEL : process.env.NVIDIA_MODEL) ? "env" : "default",
   };
   let stage = "fetch";
   let success = false;
@@ -46,7 +81,7 @@ async function complete(task: string, prompt: string): Promise<Record<string, un
         max_tokens: 2048,
         chat_template_kwargs: { enable_thinking: false },
       }),
-      signal: AbortSignal.timeout(45000),
+      signal,
     });
     meta.headersMs = elapsed();
     meta.status = response.status;
@@ -64,7 +99,7 @@ async function complete(task: string, prompt: string): Promise<Record<string, un
       stage = "http_error";
       const detail = await describeNvidiaError(response);
       meta.detail = detail;
-      throw new AssistFailed(detail);
+      throw new NvidiaHttpError(response.status, detail);
     }
     stage = "response_body";
     const content: unknown = (await response.json()).choices?.[0]?.message
