@@ -281,7 +281,7 @@ export default function Editor({
               AI가 만든 내용은 저장 전에 확인하고 고쳐 주세요.
             </small>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert" className="whitespace-pre-line [overflow-wrap:anywhere]">{error}</p>}
           <footer className="sticky bottom-0 bg-paper py-2 md:static">
             {draft.id && (
               <button type="button" onClick={() => submit(true)}>

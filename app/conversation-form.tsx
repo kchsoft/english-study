@@ -201,7 +201,7 @@ export default function ConversationForm({
             </div>
           ))}
         </div>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert" className="whitespace-pre-line [overflow-wrap:anywhere]">{error}</p>}
         <footer>
           {cancel && (
             <button type="button" onClick={cancel}>

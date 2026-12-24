@@ -10,6 +10,46 @@ interface Entry {
   term: string;
   meaning: string;
 }
+// Only local labels and the app-generated correlation ID may reach the client.
+export class AssistRequestFailed extends AssistFailed {}
+
+export function assistMessage(error: unknown): string {
+  if (error instanceof AssistRequestFailed) return error.message;
+  const messages = new Map([
+    ["Incomplete review or examples", "AI 교정 결과나 예문 3개가 완전하지 않아요."],
+    ["Incomplete translations", "AI 번역 결과가 누락됐어요."],
+    ["Count", "AI 상황 설명 개수가 요청과 달라요."],
+    ["Missing definition", "AI 응답에 한국어 뜻이 누락됐어요."],
+    ["Invalid conversation card", "AI 회화 카드의 영어 문장이나 표현 형식이 올바르지 않아요."],
+  ]);
+  if (error instanceof AssistFailed) return messages.get(error.message) ?? "AI 응답 형식을 확인해 주세요.";
+  if (error instanceof SyntaxError) return "요청 또는 응답의 JSON 형식이 올바르지 않아요.";
+  return "AI 처리 중 서버 오류가 발생했어요.";
+}
+
+function describeAttempt(error: unknown, stage: string): string {
+  if (error instanceof NvidiaHttpError) {
+    // describeNvidiaError only returns fixed labels, never provider response text.
+    const labels = error.message.split(" ").filter((item) =>
+      /^(signature|code|reasons|fields)=/.test(item) && !/=(unknown|none)$/.test(item)
+    );
+    const cause = error.message.includes("function_missing") ? "호출할 함수를 찾을 수 없거나 사용할 수 없음"
+      : error.message.includes("model_missing") ? "모델을 찾을 수 없음"
+      : error.message.includes("retired") ? "지원 종료 모델"
+      : error.status === 429 ? "호출 한도 초과"
+      : [401, 403].includes(error.status) ? "인증 또는 접근 권한 오류"
+      : error.status === 404 ? "요청 대상 없음"
+      : error.status >= 500 ? "제공사 서버 오류" : "요청 거절";
+    const details = labels.filter(item => item !== "reasons=unavailable")
+      .map(item => item.replace(/^(signature|code|reasons)=/, ""));
+    return [`HTTP ${error.status}`, cause, ...details].join(" · ");
+  }
+  if (error instanceof Error && error.name === "TimeoutError") return "AI 요청 시간 초과 (45초)";
+  if (stage === "model_json") return "모델 답변에 유효한 JSON이 없어요.";
+  if (stage === "response_body") return "API 응답 본문을 읽을 수 없어요.";
+  return "NVIDIA API 연결 실패";
+}
+
 class NvidiaHttpError extends AssistFailed {
   readonly status: number;
   constructor(status: number, detail: string) {
@@ -21,22 +61,29 @@ class NvidiaHttpError extends AssistFailed {
 async function complete(task: string, prompt: string): Promise<Record<string, unknown>> {
   const key = process.env.NVIDIA_API_KEY;
   if (!key) throw new AssistUnavailable();
-  const primary = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b";
-  const fallback = (process.env.NVIDIA_FALLBACK_MODEL ?? "nvidia/nemotron-3.5-super-vl-120b-a12b").trim();
-  // One deadline for both requests, leaving time for the route to finish.
+  const primary = process.env.NVIDIA_MODEL?.trim() || "nvidia/nemotron-3-ultra-550b-a55b";
+  const configured = process.env.NVIDIA_FALLBACK_MODEL?.trim();
+  // The NVIDIA-hosted Flash endpoint is deprecated. Retain Super for recovery.
+  const defaults = ["deepseek-ai/deepseek-v4-flash-0731", "nvidia/nemotron-3.5-super-vl-120b-a12b"];
+  const backups = configured === undefined ? defaults : [configured];
+  const models = [primary, ...backups.filter(m => m && m !== "off" && m !== primary.trim())];
   const signal = AbortSignal.timeout(45_000);
   const callId = crypto.randomUUID();
-  try {
-    return await requestCompletion(task, prompt, key, primary, signal, callId);
-  } catch (error) {
-    if (
-      !(error instanceof NvidiaHttpError) ||
-      ![404, 502, 503, 504].includes(error.status) ||
-      !fallback || fallback === "off" || fallback === primary.trim() ||
-      signal.aborted
-    ) throw error;
-    return requestCompletion(task, prompt, key, fallback, signal, callId, error.status);
+  const failures: string[] = [];
+  let previousStatus: number | undefined;
+  for (const model of models) {
+    try {
+      return await requestCompletion(task, prompt, key, model, signal, callId, failures, previousStatus);
+    } catch (error) {
+      if (!(error instanceof NvidiaHttpError) || signal.aborted) break;
+      const retired = model.startsWith("deepseek-ai/") &&
+        (error.status === 410 || error.message.includes("retired") || error.message.includes("model_missing"));
+      if (![404, 502, 503, 504].includes(error.status) &&
+          !(retired && [400, 410, 422].includes(error.status))) break;
+      previousStatus = error.status;
+    }
   }
+  throw new AssistRequestFailed([...failures, `호출 ID ${callId}`].join("\n"));
 }
 
 async function requestCompletion(
@@ -46,6 +93,7 @@ async function requestCompletion(
   model: string,
   signal: AbortSignal,
   callId: string,
+  failures: string[],
   fallbackFromStatus?: number,
 ): Promise<Record<string, unknown>> {
   const endpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
@@ -79,7 +127,8 @@ async function requestCompletion(
         ],
         temperature: 0.7,
         max_tokens: 2048,
-        chat_template_kwargs: { enable_thinking: false },
+        chat_template_kwargs: model.startsWith("deepseek-ai/deepseek-v4-flash")
+          ? { thinking: false } : { enable_thinking: false },
       }),
       signal,
     });
@@ -113,6 +162,8 @@ async function requestCompletion(
     success = true;
     return result;
   } catch (error) {
+    const label = String(meta.model).split("/").pop();
+    failures.push(`${label} · ${describeAttempt(error, stage)} · ${elapsed()}ms`);
     meta.failureStage = stage;
     meta.errorType = error instanceof Error && error.name === "TimeoutError"
       ? "timeout" : error instanceof SyntaxError ? "invalid_json"
@@ -221,7 +272,8 @@ Learner data: ${JSON.stringify({ korean, english, missing })}`);
         combined.push(item);
     }
     return { ...generated, phrases: combined };
-  } catch {
+  } catch (error) {
+    if (error instanceof AssistFailed) throw error;
     throw new AssistFailed("Invalid conversation card");
   }
 }

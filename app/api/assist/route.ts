@@ -3,6 +3,7 @@ import { InvalidInput } from "../../../server/application/phrasebook";
 import { authorized } from "../../../server/auth";
 import {
   AssistFailed,
+  assistMessage,
   AssistUnavailable,
   generateExamples,
   generateConversation,
@@ -76,14 +77,6 @@ export async function POST(request: Request) {
             ? "TimeoutError"
             : "Unexpected assist failure",
     );
-    return Response.json(
-      {
-        error:
-          error instanceof AssistFailed || error instanceof SyntaxError
-            ? "AI 응답을 읽지 못했어요. 다시 시도해 주세요."
-            : "AI를 호출하지 못했어요. 잠시 후 다시 시도해 주세요.",
-      },
-      { status: 502 },
-    );
+    return Response.json({ error: assistMessage(error) }, { status: 502 });
   }
 }
