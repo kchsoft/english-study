@@ -10,19 +10,30 @@ interface Entry {
   term: string;
   meaning: string;
 }
-async function complete(prompt: string): Promise<Record<string, unknown>> {
+async function complete(task: string, prompt: string): Promise<Record<string, unknown>> {
   const key = process.env.NVIDIA_API_KEY;
   if (!key) throw new AssistUnavailable();
-  const response = await fetch(
-    "https://integrate.api.nvidia.com/v1/chat/completions",
-    {
+  const endpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
+  const model = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b";
+  const started = performance.now();
+  const elapsed = () => Math.round(performance.now() - started);
+  const meta: Record<string, unknown> = {
+    event: "nvidia.complete", task, endpoint,
+    model: /^[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(model) && model.length <= 120
+      ? model : "invalid_config",
+    modelSource: process.env.NVIDIA_MODEL ? "env" : "default",
+  };
+  let stage = "fetch";
+  let success = false;
+  try {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: {
         Authorization: "Bearer " + key,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b",
+        model,
         messages: [
           {
             role: "system",
@@ -36,16 +47,47 @@ async function complete(prompt: string): Promise<Record<string, unknown>> {
         chat_template_kwargs: { enable_thinking: false },
       }),
       signal: AbortSignal.timeout(45000),
-    },
-  );
-  if (!response.ok) throw new AssistFailed(await describeNvidiaError(response));
-  const content: unknown = (await response.json()).choices?.[0]?.message
-    ?.content;
-  const json =
-    typeof content === "string" &&
-    content.replace(/<think>[\s\S]*?<\/think>/g, "").match(/\{[\s\S]*\}/);
-  if (!json) throw new AssistFailed("No JSON in reply");
-  return JSON.parse(json[0]);
+    });
+    meta.headersMs = elapsed();
+    meta.status = response.status;
+    meta.redirected = response.redirected;
+    // Never record redirect targets containing arbitrary paths or query strings.
+    meta.finalUrl = response.url.split(/[?#]/)[0] === endpoint ? endpoint : "other";
+    for (const name of ["x-request-id", "x-nvidia-request-id", "nvcf-reqid", "x-correlation-id", "traceparent", "cf-ray"]) {
+      const id = response.headers.get(name);
+      if (id && /^[a-z0-9._:-]{6,128}$/i.test(id) && !id.includes(key) && !/^nvapi-/i.test(id))
+        meta[name] = id;
+    }
+    const retry = response.headers.get("retry-after");
+    if (retry && /^\d{1,7}$/.test(retry)) meta.retryAfterSeconds = Number(retry);
+    if (!response.ok) {
+      stage = "http_error";
+      const detail = await describeNvidiaError(response);
+      meta.detail = detail;
+      throw new AssistFailed(detail);
+    }
+    stage = "response_body";
+    const content: unknown = (await response.json()).choices?.[0]?.message
+      ?.content;
+    stage = "model_json";
+    const json =
+      typeof content === "string" &&
+      content.replace(/<think>[\s\S]*?<\/think>/g, "").match(/\{[\s\S]*\}/);
+    if (!json) throw new AssistFailed("No JSON in reply");
+    const result = JSON.parse(json[0]);
+    success = true;
+    return result;
+  } catch (error) {
+    meta.failureStage = stage;
+    meta.errorType = error instanceof Error && error.name === "TimeoutError"
+      ? "timeout" : error instanceof SyntaxError ? "invalid_json"
+      : error instanceof TypeError ? "type_error" : "assist_error";
+    throw error;
+  } finally {
+    const line = JSON.stringify({ ...meta, success, elapsedMs: elapsed() });
+    if (success) console.info(line);
+    else console.warn(line);
+  }
 }
 const line = (value: unknown) =>
   typeof value === "string" && value.trim() ? value.trim().slice(0, 1000) : "";
@@ -53,7 +95,7 @@ export async function generateExamples(
   entry: Entry,
   existing: string[],
 ): Promise<{ term: string; meaning: string; examples: Example[] }> {
-  const result = await complete(
+  const result = await complete("examples",
     `Review this English term and Korean meaning first. Correct clear spelling, grammar, Korean typos and incorrect definitions. Keep valid wording unchanged. Respect the intended sense, idioms, valid variants and technical terms. If ambiguous, retain the English term and choose the closest valid meaning.
 Use the reviewed pair to write exactly three different natural conversational English examples, avoiding existing examples. For each include a faithful natural Korean translation of the full sentence and a short Korean situation hint that gives away neither the English nor the translation.
 Return {"term":"reviewed English","meaning":"reviewed Korean","examples":[{"english":"...","translation":"...","situation":"..."}]}.
@@ -79,7 +121,7 @@ Input: ${JSON.stringify({ ...entry, existing })}`,
 }
 
 export async function generateTranslations(entry: Entry, sentences: string[]) {
-  const result = await complete(
+  const result = await complete("translations",
     `Translate each complete English sentence into natural Korean using the supplied expression as context. Return {"translations":["...", ...]} in the same order, exactly ${sentences.length} items.
 Input: ${JSON.stringify({ ...entry, sentences })}`,
   );
@@ -94,7 +136,7 @@ export async function generateSituations(
   entry: Entry,
   sentences: string[],
 ): Promise<string[]> {
-  const result = await complete(
+  const result = await complete("situations",
     `Expression (${entry.kind}): "${entry.term}"
 Korean meaning: "${entry.meaning}"
 For each English sentence below, write one short Korean sentence describing the moment you would say it, so the learner can recall the English from it. Do not include the English or a direct translation.
@@ -112,7 +154,7 @@ export async function generateConversation(draft: Conversation) {
   const { korean, english, phrases } = draft;
   const missing = phrases.filter((p) => !p.meaning).map((p) => p.phrase);
   const result =
-    await complete(`Translate the learner's Korean into easy, polite, natural spoken American English suitable for a colleague. Preserve intent, nuance, uncertainty, names and facts. Prefer idiomatic rephrasing over literal wording. Do not answer questions or add facts. Use everyday words and contractions. Allow longer connected sentences when they flow naturally. Avoid run-ons and overly formal language. Split only where helpful and never omit details.
+    await complete("conversation", `Translate the learner's Korean into easy, polite, natural spoken American English suitable for a colleague. Preserve intent, nuance, uncertainty, names and facts. Prefer idiomatic rephrasing over literal wording. Do not answer questions or add facts. Use everyday words and contractions. Allow longer connected sentences when they flow naturally. Avoid run-ons and overly formal language. Split only where helpful and never omit details.
 Return {"english":"...","phrases":[{"phrase":"...","meaning":"..."}]}.
 Choose 2–5 distinct useful words, idioms or reusable chunks (one for very short input). Copy each phrase EXACTLY as a continuous span of the English translation, including inflections, without placeholders. Explain each meaning briefly in Korean in context. Prefer non-overlapping spans.
 If english is supplied, use that exact sentence unchanged for extraction. Also return "meanings" as a separate array of Korean strings for the supplied missing terms in order (even terms outside the text). Return [] when none are missing.
