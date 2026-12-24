@@ -22,7 +22,7 @@ async function complete(task: string, prompt: string): Promise<Record<string, un
   const key = process.env.NVIDIA_API_KEY;
   if (!key) throw new AssistUnavailable();
   const primary = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b";
-  const fallback = (process.env.NVIDIA_FALLBACK_MODEL ?? "nvidia/nemotron-3.5-lightning-30b-a3b").trim();
+  const fallback = (process.env.NVIDIA_FALLBACK_MODEL ?? "nvidia/nemotron-3.5-super-vl-120b-a12b").trim();
   // One deadline for both requests, leaving time for the route to finish.
   const signal = AbortSignal.timeout(45_000);
   const callId = crypto.randomUUID();
