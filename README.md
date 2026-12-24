@@ -17,7 +17,7 @@ Node.js 22.9 이상과 PostgreSQL을 준비합니다.
 3. 원하는 개인 접속 키를 `OWNER_KEY`에 저장합니다. 이 값은 앱 로그인에도 사용합니다.
 4. (선택) AI 예문 생성을 쓰려면 `NVIDIA_API_KEY`를 설정합니다. 모델은 `NVIDIA_MODEL`로 바꿀 수 있으며 기본값은 `nvidia/nemotron-3-ultra-550b-a55b`입니다. 키는 서버에서만 사용하며 브라우저로 보내지 않습니다.
 
-   HTTP 404, 502, 503, 504 오류가 발생하면 같은 NVIDIA API 키로 `deepseek-ai/deepseek-v4-flash-0731`을 시도합니다. NVIDIA가 이 무료 엔드포인트를 지원 종료 대상으로 표시하고 있어, 같은 오류나 HTTP 410 또는 모델 지원 종료로 분류한 400·422 응답에는 `nvidia/nemotron-3.5-super-vl-120b-a12b`를 마지막으로 호출합니다. 모든 호출은 45초 제한을 공유합니다. `NVIDIA_FALLBACK_MODEL`을 지정하면 지정한 모델 하나만 대체 모델로 사용하며 `off`로 끌 수 있습니다. 웹 오류에 표시된 호출 ID로 운영 로그의 `nvidia.complete` 이벤트에서 `callId`를 검색할 수 있습니다.
+   AI 생성은 설정된 모델에 한 번만 요청하며 제한 시간은 45초입니다. 웹 오류에 표시된 호출 ID로 운영 로그의 `nvidia.complete` 이벤트에서 `callId`를 검색할 수 있습니다.
 5. `npm run migrate`로 테이블을 생성하고 `npm run dev`로 앱을 시작합니다.
 6. 브라우저에서 http://localhost:3000 을 열고 접속 키를 입력합니다.
 

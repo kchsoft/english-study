@@ -61,50 +61,17 @@ class NvidiaHttpError extends AssistFailed {
 async function complete(task: string, prompt: string): Promise<Record<string, unknown>> {
   const key = process.env.NVIDIA_API_KEY;
   if (!key) throw new AssistUnavailable();
-  const primary = process.env.NVIDIA_MODEL?.trim() || "nvidia/nemotron-3-ultra-550b-a55b";
-  const configured = process.env.NVIDIA_FALLBACK_MODEL?.trim();
-  // The NVIDIA-hosted Flash endpoint is deprecated. Retain Super for recovery.
-  const defaults = ["deepseek-ai/deepseek-v4-flash-0731", "nvidia/nemotron-3.5-super-vl-120b-a12b"];
-  const backups = configured === undefined ? defaults : [configured];
-  const models = [primary, ...backups.filter(m => m && m !== "off" && m !== primary.trim())];
+  const model = process.env.NVIDIA_MODEL?.trim() || "nvidia/nemotron-3-ultra-550b-a55b";
   const signal = AbortSignal.timeout(45_000);
   const callId = crypto.randomUUID();
-  const failures: string[] = [];
-  let previousStatus: number | undefined;
-  for (const model of models) {
-    try {
-      return await requestCompletion(task, prompt, key, model, signal, callId, failures, previousStatus);
-    } catch (error) {
-      if (!(error instanceof NvidiaHttpError) || signal.aborted) break;
-      const retired = model.startsWith("deepseek-ai/") &&
-        (error.status === 410 || error.message.includes("retired") || error.message.includes("model_missing"));
-      if (![404, 502, 503, 504].includes(error.status) &&
-          !(retired && [400, 410, 422].includes(error.status))) break;
-      previousStatus = error.status;
-    }
-  }
-  throw new AssistRequestFailed([...failures, `호출 ID ${callId}`].join("\n"));
-}
-
-async function requestCompletion(
-  task: string,
-  prompt: string,
-  key: string,
-  model: string,
-  signal: AbortSignal,
-  callId: string,
-  failures: string[],
-  fallbackFromStatus?: number,
-): Promise<Record<string, unknown>> {
   const endpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
   const meta: Record<string, unknown> = {
     event: "nvidia.complete", task, endpoint, callId,
-    attempt: fallbackFromStatus ? "fallback" : "primary", fallbackFromStatus,
     model: /^[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(model) && model.length <= 120
       ? model : "invalid_config",
-    modelSource: (fallbackFromStatus ? process.env.NVIDIA_FALLBACK_MODEL : process.env.NVIDIA_MODEL) ? "env" : "default",
+    modelSource: process.env.NVIDIA_MODEL?.trim() ? "env" : "default",
   };
   let stage = "fetch";
   let success = false;
@@ -127,8 +94,7 @@ async function requestCompletion(
         ],
         temperature: 0.7,
         max_tokens: 2048,
-        chat_template_kwargs: model.startsWith("deepseek-ai/deepseek-v4-flash")
-          ? { thinking: false } : { enable_thinking: false },
+        chat_template_kwargs: { enable_thinking: false },
       }),
       signal,
     });
@@ -163,12 +129,13 @@ async function requestCompletion(
     return result;
   } catch (error) {
     const label = String(meta.model).split("/").pop();
-    failures.push(`${label} · ${describeAttempt(error, stage)} · ${elapsed()}ms`);
     meta.failureStage = stage;
     meta.errorType = error instanceof Error && error.name === "TimeoutError"
       ? "timeout" : error instanceof SyntaxError ? "invalid_json"
       : error instanceof TypeError ? "type_error" : "assist_error";
-    throw error;
+    throw new AssistRequestFailed(
+      `${label} · ${describeAttempt(error, stage)} · ${elapsed()}ms\n호출 ID ${callId}`,
+    );
   } finally {
     const line = JSON.stringify({ ...meta, success, elapsedMs: elapsed() });
     if (success) console.info(line);
